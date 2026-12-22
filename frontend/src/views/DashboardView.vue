@@ -1,0 +1,372 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { GridLayout, GridItem } from 'grid-layout-plus'
+import {
+  Plus,
+  Pencil,
+  Check,
+  RotateCcw,
+  Trash2,
+  Sparkles,
+  Settings,
+  Maximize2,
+} from 'lucide-vue-next'
+import { apiFetch, buildQuery } from '@/api/client'
+import { useDashboardStore } from '@/stores/dashboards'
+import { useFilterStore } from '@/stores/filters'
+import { useRealtimeStore } from '@/stores/realtime'
+import { useToastStore } from '@/stores/toast'
+import { useUiStore } from '@/stores/ui'
+import DashboardWidgetCard from '@/components/widgets/DashboardWidgetCard.vue'
+import WidgetConfigModal from '@/components/widgets/WidgetConfigModal.vue'
+import type { DashboardWidget } from '@/types/api'
+
+const router = useRouter()
+const dashboards = useDashboardStore()
+const filters = useFilterStore()
+const realtime = useRealtimeStore()
+const toast = useToastStore()
+const ui = useUiStore()
+
+const localLayout = ref<DashboardWidget[]>([])
+const overviewSummary = ref<any>(null)
+const widgetModalOpen = ref(false)
+const editingWidget = ref<DashboardWidget | null>(null)
+const creatingTab = ref(false)
+const newTabName = ref('')
+const isMobileViewport = ref(window.innerWidth < 768)
+const demoLoading = ref(false)
+
+function onResize() {
+  isMobileViewport.value = window.innerWidth < 768
+}
+
+const canDrag = computed(() => dashboards.editMode && !isMobileViewport.value && !ui.kioskMode)
+
+const gridGap = computed(() => (ui.density === 'compact' ? [8, 8] : [14, 14]))
+
+async function fetchOverviewSummary() {
+  try {
+    const q = buildQuery({
+      home_id: filters.homeId,
+      room_id: filters.roomId,
+    })
+    overviewSummary.value = await apiFetch(`/metrics/overview-summary${q}`)
+  } catch {
+    // Ignore transient errors
+  }
+}
+
+watch(
+  () => dashboards.activeView,
+  (view) => {
+    localLayout.value = view ? JSON.parse(JSON.stringify(view.layout_json || [])) : []
+  },
+  { immediate: true },
+)
+
+watch(() => [filters.homeId, filters.roomId, filters.refreshTick], fetchOverviewSummary)
+
+async function toggleEditMode() {
+  if (dashboards.editMode && dashboards.activeView) {
+    try {
+      await dashboards.saveLayout(dashboards.activeView.id, localLayout.value)
+      dashboards.editMode = false
+      toast.success('看板布局已保存')
+    } catch (e: any) {
+      toast.fromError(e, '保存看板布局失败')
+    }
+  } else {
+    dashboards.editMode = true
+  }
+}
+
+function openAddWidget() {
+  editingWidget.value = null
+  widgetModalOpen.value = true
+}
+
+function openConfigureWidget(w: DashboardWidget) {
+  editingWidget.value = w
+  widgetModalOpen.value = true
+}
+
+async function handleWidgetSave(widget: DashboardWidget) {
+  const idx = localLayout.value.findIndex((x) => x.i === widget.i)
+  const isEdit = idx >= 0
+  if (isEdit) {
+    localLayout.value[idx] = widget
+  } else {
+    // Place at bottom neatly
+    const maxY = localLayout.value.reduce((acc, item) => Math.max(acc, item.y + item.h), 0)
+    localLayout.value.push({ ...widget, y: maxY })
+  }
+  widgetModalOpen.value = false
+  if (dashboards.activeView) {
+    try {
+      await dashboards.saveLayout(dashboards.activeView.id, localLayout.value)
+      toast.success(isEdit ? `组件「${widget.title}」已更新` : `已添加组件「${widget.title}」`)
+    } catch (e: any) {
+      toast.fromError(e, '保存看板组件失败')
+    }
+  }
+}
+
+async function handleWidgetDuplicate(widget: DashboardWidget) {
+  const maxY = localLayout.value.reduce((acc, item) => Math.max(acc, item.y + item.h), 0)
+  const copy: DashboardWidget = {
+    ...JSON.parse(JSON.stringify(widget)),
+    i: `w-${Date.now().toString(36)}`,
+    y: maxY,
+    title: `${widget.title} (副本)`,
+  }
+  localLayout.value.push(copy)
+  if (dashboards.activeView) {
+    try {
+      await dashboards.saveLayout(dashboards.activeView.id, localLayout.value)
+      toast.success(`已复制组件「${widget.title}」`)
+    } catch (e: any) {
+      toast.fromError(e, '复制组件失败')
+    }
+  }
+}
+
+async function handleWidgetRemove(id: string) {
+  localLayout.value = localLayout.value.filter((x) => x.i !== id)
+  if (dashboards.activeView) {
+    try {
+      await dashboards.saveLayout(dashboards.activeView.id, localLayout.value)
+      toast.success('组件已移除并保存布局')
+    } catch (e: any) {
+      toast.fromError(e, '移除组件失败')
+    }
+  }
+}
+
+async function handleResetDefault() {
+  if (!dashboards.activeView) return
+  if (!window.confirm('确认将当前看板恢复为开箱默认模板吗？')) return
+  try {
+    await dashboards.resetDefault(dashboards.activeView.id)
+    toast.success('已恢复为默认看板模板')
+  } catch (e: any) {
+    toast.fromError(e, '恢复默认模板失败')
+  }
+}
+
+async function handleCreateTab() {
+  const name = newTabName.value.trim()
+  if (!name) return
+  try {
+    await dashboards.createView(name)
+    newTabName.value = ''
+    creatingTab.value = false
+    dashboards.editMode = true
+    toast.success(`已创建看板页签「${name}」`)
+  } catch (e: any) {
+    toast.fromError(e, '创建看板失败')
+  }
+}
+
+async function handleDeleteActiveTab() {
+  if (!dashboards.activeView || dashboards.views.length <= 1) return
+  const viewName = dashboards.activeView.name
+  if (!window.confirm(`确认删除看板页签「${viewName}」？`)) return
+  try {
+    await dashboards.deleteView(dashboards.activeView.id)
+    dashboards.editMode = false
+    toast.success(`已删除看板页签「${viewName}」`)
+  } catch (e: any) {
+    toast.fromError(e, '删除看板失败')
+  }
+}
+
+async function enableDemoPreview() {
+  demoLoading.value = true
+  try {
+    await apiFetch('/accounts/demo', { method: 'POST' })
+    await Promise.all([realtime.fetchInventory(), fetchOverviewSummary()])
+    filters.triggerRefresh()
+    toast.success('演示账号与历史数据已生成')
+  } catch (e: any) {
+    toast.fromError(e, '生成演示数据失败')
+  } finally {
+    demoLoading.value = false
+  }
+}
+
+onMounted(async () => {
+  window.addEventListener('resize', onResize)
+  await Promise.all([dashboards.fetchDashboards(), fetchOverviewSummary()])
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', onResize)
+})
+</script>
+
+<template>
+  <div class="space-y-3">
+    <!-- Onboarding Banner when no devices bound yet -->
+    <div
+      v-if="realtime.inventoryLoaded && realtime.devices.length === 0 && !ui.kioskMode"
+      class="obs-card border-brand/40 bg-brand/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+    >
+      <div class="space-y-1">
+        <div class="flex items-center gap-2 text-sm font-semibold text-brand">
+          <Sparkles class="h-4 w-4" />
+          尚未绑定小米账号或设备
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400">
+          前往「系统与账号设置」通过小米官方 OAuth2、扫码或密码登录绑定你的米家账号（支持中国区/国际区自动检测）；或者一键载入多区域演示设备立即体验实时 5s 监控与电费看板。
+        </p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button class="obs-btn" :disabled="demoLoading" @click="enableDemoPreview">
+          <Sparkles class="h-3.5 w-3.5 text-brand" />
+          {{ demoLoading ? '正在生成演示数据...' : '一键体验演示数据' }}
+        </button>
+        <button class="obs-btn-primary" @click="router.push('/settings')">
+          <Settings class="h-3.5 w-3.5" />
+          绑定小米账号
+        </button>
+      </div>
+    </div>
+
+    <!-- Dashboard Tabs & Canvas Controls Bar -->
+    <div
+      v-if="!ui.kioskMode"
+      class="flex flex-wrap items-center justify-between gap-2"
+    >
+      <!-- Multi-View Tabs -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <button
+          v-for="view in dashboards.views"
+          :key="view.id"
+          class="rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap"
+          :class="
+            dashboards.activeViewId === view.id
+              ? 'border-brand/50 bg-brand/10 text-brand'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-slate-600 dark:text-slate-300 hover:bg-[var(--bg-elevated)]'
+          "
+          @click="dashboards.setActiveView(view.id)"
+        >
+          {{ view.name }}
+        </button>
+
+        <div v-if="creatingTab" class="flex items-center gap-1">
+          <input
+            v-model="newTabName"
+            type="text"
+            placeholder="看板名称"
+            class="obs-input !w-32 !py-1 !text-xs"
+            @keyup.enter="handleCreateTab"
+          />
+          <button class="obs-btn-primary !py-1" @click="handleCreateTab">
+            <Check class="h-3.5 w-3.5" />
+          </button>
+          <button class="obs-btn !py-1" @click="creatingTab = false">取消</button>
+        </div>
+        <button
+          v-else
+          class="obs-btn !py-1.5 border-dashed text-slate-400 hover:text-brand"
+          @click="creatingTab = true"
+        >
+          <Plus class="h-3.5 w-3.5" />
+          {{ $t('app.newTab') }}
+        </button>
+      </div>
+
+      <!-- Canvas Edit Controls -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <template v-if="dashboards.editMode">
+          <button class="obs-btn" @click="openAddWidget">
+            <Plus class="h-3.5 w-3.5 text-brand" />
+            {{ $t('app.addWidget') }}
+          </button>
+          <button class="obs-btn" @click="handleResetDefault">
+            <RotateCcw class="h-3.5 w-3.5" />
+            {{ $t('app.resetTemplate') }}
+          </button>
+          <button
+            v-if="dashboards.views.length > 1"
+            class="obs-btn text-rose-500 hover:bg-rose-500/10"
+            @click="handleDeleteActiveTab"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+          </button>
+        </template>
+
+        <button
+          :class="dashboards.editMode ? 'obs-btn-primary' : 'obs-btn'"
+          @click="toggleEditMode"
+        >
+          <Check v-if="dashboards.editMode" class="h-3.5 w-3.5" />
+          <Pencil v-else class="h-3.5 w-3.5" />
+          {{ dashboards.editMode ? $t('app.lockLayout') : $t('app.editLayout') }}
+        </button>
+
+        <button class="obs-btn hidden lg:inline-flex" @click="ui.enterKiosk(30)">
+          <Maximize2 class="h-3.5 w-3.5" />
+          {{ $t('app.kiosk') }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Freeform Drag & Resize Grid Canvas -->
+    <div v-if="localLayout.length" class="-mx-1">
+      <GridLayout
+        v-model:layout="localLayout"
+        :col-num="12"
+        :row-height="36"
+        :margin="gridGap"
+        :is-draggable="canDrag"
+        :is-resizable="canDrag"
+        :responsive="true"
+        :breakpoints="{ lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 }"
+        :cols="{ lg: 12, md: 12, sm: 6, xs: 1, xxs: 1 }"
+        :vertical-compact="true"
+        :use-css-transforms="true"
+      >
+        <GridItem
+          v-for="item in localLayout"
+          :key="item.i"
+          :i="item.i"
+          :x="item.x"
+          :y="item.y"
+          :w="item.w"
+          :h="item.h"
+          :min-w="2"
+          :min-h="2"
+          drag-allow-from=".widget-drag-handle"
+        >
+          <DashboardWidgetCard
+            :widget="item"
+            :edit-mode="dashboards.editMode"
+            :overview-summary="overviewSummary"
+            @configure="openConfigureWidget"
+            @duplicate="handleWidgetDuplicate"
+            @remove="handleWidgetRemove"
+          />
+        </GridItem>
+      </GridLayout>
+    </div>
+
+    <!-- Empty custom tab state -->
+    <div v-else class="obs-card flex flex-col items-center justify-center py-20 text-center space-y-3">
+      <p class="text-sm text-slate-400">当前自定义看板画布为空</p>
+      <button class="obs-btn-primary" @click="dashboards.editMode = true; openAddWidget()">
+        <Plus class="h-4 w-4" />
+        {{ $t('app.addWidget') }}
+      </button>
+    </div>
+
+    <WidgetConfigModal
+      :open="widgetModalOpen"
+      :editing-widget="editingWidget"
+      @close="widgetModalOpen = false"
+      @save="handleWidgetSave"
+    />
+  </div>
+</template>

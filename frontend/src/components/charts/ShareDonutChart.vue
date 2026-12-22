@@ -1,0 +1,168 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import EChartBox from './EChartBox.vue'
+import { useUiStore } from '@/stores/ui'
+
+export interface ShareChartItem {
+  name: string
+  value: number
+  pct?: number
+  unit?: string
+  device_id?: string | null
+  room_id?: string | null
+  home_id?: string | null
+  is_other?: boolean
+}
+
+const props = withDefaults(
+  defineProps<{
+    items: ShareChartItem[]
+    unit?: string
+    totalLabel?: string
+    chartStyle?: 'donut' | 'pie' | 'bar_rank'
+    loading?: boolean
+  }>(),
+  {
+    unit: 'kWh',
+    totalLabel: '总计',
+    chartStyle: 'donut',
+    loading: false,
+  },
+)
+
+const emit = defineEmits<{
+  select: [item: ShareChartItem]
+}>()
+
+const ui = useUiStore()
+const boxRef = ref<InstanceType<typeof EChartBox> | null>(null)
+const COLORS = ['#FF6900', '#0EA5E9', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6', '#64748B']
+
+const option = computed(() => {
+  const dark = ui.isDark
+  const textColor = dark ? '#94A3B8' : '#64748B'
+  const gridColor = dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.07)'
+  const total = props.items.reduce((acc, i) => acc + (i.value || 0), 0)
+
+  if (props.chartStyle === 'bar_rank') {
+    const rev = [...props.items].reverse()
+    return {
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: dark ? '#1A202E' : '#FFFFFF',
+        borderColor: dark ? '#2A3448' : '#E2E8F0',
+        textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: 12 },
+        formatter: (params: any) => {
+          const p = Array.isArray(params) ? params[0] : params
+          const item = rev[p.dataIndex]
+          if (!item) return ''
+          return `${item.name}: <b>${item.value} ${props.unit}</b> (${item.pct ?? 0}%)`
+        },
+      },
+      grid: { left: 8, right: 48, top: 10, bottom: 10, containLabel: true },
+      xAxis: {
+        type: 'value',
+        axisLabel: { color: textColor, fontSize: 10 },
+        splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
+      },
+      yAxis: {
+        type: 'category',
+        data: rev.map((i) => i.name),
+        axisLabel: { color: textColor, fontSize: 11, width: 95, overflow: 'truncate' },
+        axisLine: { lineStyle: { color: gridColor } },
+      },
+      series: [
+        {
+          type: 'bar',
+          barMaxWidth: 18,
+          data: rev.map((i, idx) => ({
+            value: i.value,
+            rawItem: i,
+            itemStyle: {
+              color: COLORS[(rev.length - 1 - idx) % COLORS.length],
+              borderRadius: [0, 4, 4, 0],
+            },
+          })),
+          label: {
+            show: true,
+            position: 'right',
+            color: textColor,
+            fontSize: 10,
+            formatter: (p: any) => {
+              const item = rev[p.dataIndex]
+              return item ? `${item.value} (${item.pct ?? 0}%)` : ''
+            },
+          },
+        },
+      ],
+    }
+  }
+
+  const isPie = props.chartStyle === 'pie'
+  return {
+    color: COLORS,
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: dark ? '#1A202E' : '#FFFFFF',
+      borderColor: dark ? '#2A3448' : '#E2E8F0',
+      textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: 12 },
+      formatter: `{b}: <b>{c} ${props.unit}</b> ({d}%)`,
+    },
+    legend: {
+      type: 'scroll',
+      orient: 'horizontal',
+      bottom: 0,
+      textStyle: { color: textColor, fontSize: 11 },
+      itemWidth: 10,
+      itemHeight: 10,
+    },
+    title: isPie
+      ? undefined
+      : {
+          text: `${total.toFixed(2)}`,
+          subtext: `${props.unit} · ${props.totalLabel}`,
+          left: 'center',
+          top: '38%',
+          textStyle: {
+            color: dark ? '#F1F5F9' : '#0F172A',
+            fontSize: 18,
+            fontWeight: 600,
+            fontFamily: 'JetBrains Mono, monospace',
+          },
+          subtextStyle: { color: textColor, fontSize: 11 },
+        },
+    series: [
+      {
+        type: 'pie',
+        radius: isPie ? '68%' : ['54%', '74%'],
+        center: ['50%', '45%'],
+        avoidLabelOverlap: true,
+        itemStyle: {
+          borderRadius: 4,
+          borderColor: dark ? '#12161F' : '#FFFFFF',
+          borderWidth: 2,
+        },
+        label: { show: false },
+        data: props.items.map((i) => ({ name: i.name, value: i.value, rawItem: i })),
+      },
+    ],
+  }
+})
+
+function handleChartClick(params: any) {
+  const item: ShareChartItem | undefined = params?.data?.rawItem
+  if (item && !item.is_other) {
+    emit('select', item)
+  }
+}
+
+defineExpose({
+  exportPng: (name?: string) => boxRef.value?.exportPng(name),
+  getPngDataUrl: () => boxRef.value?.getPngDataUrl() ?? null,
+})
+</script>
+
+<template>
+  <EChartBox ref="boxRef" :option="option" :loading="loading" @chart-click="handleChartClick" />
+</template>

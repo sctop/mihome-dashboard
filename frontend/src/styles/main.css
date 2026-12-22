@@ -1,0 +1,112 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-canvas: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #F1F5F9;
+  --border-subtle: #E2E8F0;
+  --text-primary: #0F172A;
+  --text-muted: #64748B;
+  --card-pad: 16px;
+  --grid-gap: 14px;
+}
+
+.dark {
+  --bg-canvas: #0B0E14;
+  --bg-surface: #12161F;
+  --bg-elevated: #1A202E;
+  --border-subtle: #1E2636;
+  --text-primary: #F1F5F9;
+  --text-muted: #94A3B8;
+}
+
+[data-density='compact'] {
+  --card-pad: 10px;
+  --grid-gap: 8px;
+}
+
+[data-density='comfortable'] {
+  --card-pad: 16px;
+  --grid-gap: 14px;
+}
+
+@layer base {
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.obs-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.obs-card:hover {
+  border-color: rgba(255, 105, 0, 0.35);
+}
+
+.obs-btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors;
+  border-color: var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.obs-btn:hover {
+  background-color: var(--bg-elevated);
+}
+
+.obs-btn-primary {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium text-white transition-colors bg-brand hover:bg-brand-600 disabled:opacity-50;
+}
+
+.obs-input {
+  @apply w-full rounded-lg border px-3 py-1.5 text-sm outline-none transition-colors;
+  border-color: var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.obs-input:focus {
+  border-color: #FF6900;
+  box-shadow: 0 0 0 2px rgba(255, 105, 0, 0.16);
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.6);
+}
+
+/* grid-layout-plus polish */
+.vgl-layout {
+  --vgl-placeholder-bg: rgba(255, 105, 0, 0.16);
+  --vgl-placeholder-opacity: 1;
+}
+.vgl-item--placeholder {
+  border: 1.5px dashed #FF6900 !important;
+  border-radius: 10px !important;
+}
+.vgl-item__resizer::before {
+  border-color: rgba(255, 105, 0, 0.65) !important;
+}

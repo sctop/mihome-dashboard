@@ -1,0 +1,92 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import VChart from 'vue-echarts'
+import { use } from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
+import {
+  LineChart,
+  BarChart,
+  PieChart,
+  HeatmapChart,
+  CustomChart,
+} from 'echarts/charts'
+import {
+  TitleComponent,
+  TooltipComponent,
+  LegendComponent,
+  GridComponent,
+  DataZoomComponent,
+  VisualMapComponent,
+  MarkLineComponent,
+  MarkPointComponent,
+} from 'echarts/components'
+import { useUiStore } from '@/stores/ui'
+
+use([
+  CanvasRenderer,
+  LineChart,
+  BarChart,
+  PieChart,
+  HeatmapChart,
+  CustomChart,
+  TitleComponent,
+  TooltipComponent,
+  LegendComponent,
+  GridComponent,
+  DataZoomComponent,
+  VisualMapComponent,
+  MarkLineComponent,
+  MarkPointComponent,
+])
+
+defineProps<{
+  option: Record<string, any>
+  loading?: boolean
+}>()
+
+const emit = defineEmits<{
+  chartClick: [params: any]
+}>()
+
+const ui = useUiStore()
+const chartRef = ref<InstanceType<typeof VChart> | null>(null)
+
+function getPngDataUrl(): string | null {
+  const inst = (chartRef.value as any)?.chart
+  if (!inst) return null
+  return inst.getDataURL({
+    type: 'png',
+    pixelRatio: 2,
+    backgroundColor: ui.isDark ? '#12161F' : '#FFFFFF',
+  })
+}
+
+function exportPng(filename = 'mihome-chart.png') {
+  const dataUrl = getPngDataUrl()
+  if (!dataUrl) return
+  const a = document.createElement('a')
+  a.href = dataUrl
+  a.download = filename
+  a.click()
+}
+
+defineExpose({ exportPng, getPngDataUrl })
+</script>
+
+<template>
+  <div class="relative h-full w-full min-h-[140px]">
+    <VChart
+      ref="chartRef"
+      :option="option"
+      :autoresize="true"
+      class="h-full w-full"
+      @click="(p: any) => emit('chartClick', p)"
+    />
+    <div
+      v-if="loading"
+      class="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/40 dark:bg-slate-950/40 backdrop-blur-[1px] rounded-lg"
+    >
+      <div class="h-5 w-5 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+    </div>
+  </div>
+</template>
