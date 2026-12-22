@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import {
   Settings,
   Plus,
@@ -14,15 +14,28 @@ import {
   X,
 } from 'lucide-vue-next'
 import { apiFetch } from '@/api/client'
+import {
+  FRONTEND_REFRESH_PRESETS,
+  formatRefreshSec,
+  useFilterStore,
+} from '@/stores/filters'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useToastStore } from '@/stores/toast'
 import { useUiStore } from '@/stores/ui'
 import AccountLoginModal from '@/components/accounts/AccountLoginModal.vue'
 import type { MiAccount } from '@/types/api'
 
+const filters = useFilterStore()
 const realtime = useRealtimeStore()
 const toast = useToastStore()
 const ui = useUiStore()
+const frontendRefreshInput = ref<number>(filters.refreshIntervalSec)
+watch(
+  () => filters.refreshIntervalSec,
+  (v) => {
+    frontendRefreshInput.value = v
+  },
+)
 
 const accounts = ref<MiAccount[]>([])
 const systemStatus = ref<any>(null)
@@ -270,6 +283,21 @@ async function changePassword() {
   }
 }
 
+function applyFrontendRefreshSec(sec: number) {
+  const n = Number(sec)
+  if (!Number.isFinite(n) || n < 0 || (n > 0 && n < 2) || n > 3600) {
+    toast.warning('前端刷新周期需设为 0（即时推送）或 2 ~ 3600 秒')
+    return
+  }
+  filters.setRefreshIntervalSec(n)
+  frontendRefreshInput.value = filters.refreshIntervalSec
+  toast.success(
+    filters.refreshIntervalSec === 0
+      ? '前端已切换为「即时推送」（跟随后端 WebSocket 到达）'
+      : `前端页面实时刷新周期已设为每 ${formatRefreshSec(filters.refreshIntervalSec)}（不影响后端 ${currentPollConfig.global_poll_interval_sec}s 采集）`,
+  )
+}
+
 function handleAccountBound() {
   toast.success('小米账号绑定成功')
   loadAll()
@@ -430,11 +458,14 @@ onMounted(loadAll)
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Gauge class="h-4 w-4 text-brand" />
-          全局采集速度与累计电量积分配置
+          后端采集速度与累计电量积分配置
         </div>
         <div class="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-400">
           <span class="rounded bg-[var(--bg-elevated)] px-2 py-0.5 text-[var(--text-primary)]">
-            当前全局 {{ currentPollConfig.global_poll_interval_sec }}s
+            后端采集 {{ currentPollConfig.global_poll_interval_sec }}s
+          </span>
+          <span class="rounded bg-emerald-500/10 px-2 py-0.5 text-emerald-600 dark:text-emerald-400">
+            前端刷新 {{ formatRefreshSec(filters.refreshIntervalSec) }}
           </span>
           <span class="rounded bg-[var(--bg-elevated)] px-2 py-0.5">
             断流阈值 {{ currentPollConfig.energy_max_gap_sec === 0 ? '0s (不限制)' : `${currentPollConfig.energy_max_gap_sec}s` }}
@@ -449,8 +480,8 @@ onMounted(loadAll)
         <!-- Global Poll Interval -->
         <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <label class="font-semibold">全局采集周期（秒）</label>
-            <span class="text-[11px] text-slate-400">建议 5s ~ 30s，设备详情页仍可单独覆盖</span>
+            <label class="font-semibold">后端全局采集周期（秒）</label>
+            <span class="text-[11px] text-slate-400">仅控制 collector 轮询入库，与前端刷新独立</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <button
@@ -621,11 +652,59 @@ onMounted(loadAll)
 
     <!-- Section 3 & 4: Kiosk/UI Preferences & Admin Security -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="obs-card p-5 space-y-3 text-xs">
-        <div class="flex items-center gap-2 text-sm font-semibold">
-          <Monitor class="h-4 w-4 text-brand" />
-          界面偏好与 Kiosk 大屏轮播
+      <div class="obs-card p-5 space-y-3.5 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-sm font-semibold">
+            <Monitor class="h-4 w-4 text-brand" />
+            前端刷新频率、界面偏好与 Kiosk 轮播
+          </div>
+          <span class="rounded bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
+            本机独立配置
+          </span>
         </div>
+
+        <!-- Decoupled Frontend Refresh Interval -->
+        <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label class="font-semibold">前端数据实时刷新周期（秒）</label>
+            <span class="font-mono text-[10px] text-slate-400">
+              后端 {{ currentPollConfig.global_poll_interval_sec }}s · 前端 {{ formatRefreshSec(filters.refreshIntervalSec) }}
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              v-for="p in FRONTEND_REFRESH_PRESETS"
+              :key="p.value"
+              type="button"
+              class="rounded-md border px-2 py-1 font-mono text-[11px] transition-colors"
+              :class="
+                filters.refreshIntervalSec === p.value
+                  ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold'
+                  : 'border-[var(--border-subtle)] text-slate-500 hover:text-[var(--text-primary)]'
+              "
+              @click="applyFrontendRefreshSec(p.value)"
+            >
+              {{ p.labelZh }}
+            </button>
+            <div class="flex items-center gap-1 ml-auto">
+              <input
+                v-model.number="frontendRefreshInput"
+                type="number"
+                min="0"
+                max="3600"
+                class="obs-input !w-16 !py-1 !text-xs font-mono text-center"
+                @keyup.enter="applyFrontendRefreshSec(frontendRefreshInput)"
+              />
+              <button class="obs-btn !py-1 !px-2" @click="applyFrontendRefreshSec(frontendRefreshInput)">
+                应用
+              </button>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            可与后端采集频率完全分离（例如后端保持 5s 写入，前端设为 10s 或 30s 批量静默刷新，减少浏览器重绘；设为 <b>0</b> 则跟随 WebSocket 实时推送）。修改仅作用于当前浏览器，不触发后端采集变更。
+          </p>
+        </div>
+
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="mb-1 block font-medium">深浅主题</label>

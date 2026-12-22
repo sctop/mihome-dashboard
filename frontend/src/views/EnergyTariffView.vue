@@ -81,8 +81,12 @@ const planForm = reactive({
   ],
 })
 
-async function loadData() {
-  loading.value = true
+let silentInFlight = false
+
+async function loadData(silent = false) {
+  if (silent && (loading.value || silentInFlight)) return
+  if (silent) silentInFlight = true
+  else loading.value = true
   try {
     const { start, end } = filters.timeRange
     const q = buildQuery({
@@ -110,7 +114,8 @@ async function loadData() {
     shareData.value = sRes
     plans.value = tRes.plans
   } finally {
-    loading.value = false
+    if (silent) silentInFlight = false
+    else loading.value = false
   }
 }
 
@@ -187,8 +192,9 @@ function downloadBill(fmt: 'csv' | 'json') {
   window.open(`/api/v1/exports/tariff-bill${q}`, '_blank')
 }
 
-watch(() => [filters.homeId, filters.roomId, filters.timeRange.start, filters.timeRange.end, granularity.value], loadData)
-onMounted(loadData)
+watch(() => [filters.homeId, filters.roomId, granularity.value], () => loadData(false))
+watch(() => [filters.timeRange.start, filters.timeRange.end], () => loadData(filters.lastRefreshSource === 'auto'))
+onMounted(() => loadData(false))
 </script>
 
 <template>

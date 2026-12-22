@@ -28,9 +28,15 @@ import {
 } from 'lucide-vue-next'
 import { useUiStore } from '@/stores/ui'
 import { useAuthStore } from '@/stores/auth'
-import { useFilterStore, type TimePreset } from '@/stores/filters'
+import {
+  FRONTEND_REFRESH_PRESETS,
+  formatRefreshSec,
+  useFilterStore,
+  type TimePreset,
+} from '@/stores/filters'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useDashboardStore } from '@/stores/dashboards'
+import { useToastStore } from '@/stores/toast'
 import CommandPalette from '@/components/common/CommandPalette.vue'
 import DeviceDrawer from '@/components/devices/DeviceDrawer.vue'
 
@@ -41,6 +47,7 @@ const auth = useAuthStore()
 const filters = useFilterStore()
 const realtime = useRealtimeStore()
 const dashboards = useDashboardStore()
+const toast = useToastStore()
 
 const showCustomTime = ref(false)
 const customStartInput = ref('')
@@ -48,7 +55,8 @@ const customEndInput = ref('')
 const clockText = ref(new Date().toLocaleTimeString())
 let clockTimer: number | null = null
 let kioskRotateTimer: number | null = null
-let statusPollTimer: number | null = null
+let frontendRefreshTimer: number | null = null
+let lastStatusPollAt = 0
 
 const navItems = [
   { name: 'dashboard', path: '/', labelKey: 'nav.dashboard', icon: LayoutDashboard },
@@ -78,6 +86,89 @@ const collectorBadge = computed(() => {
   return { dot: 'bg-sky-500 animate-pulse', textKey: 'collector.starting' }
 })
 
+const backendPollSec = computed(() => realtime.collectorStatus.global_poll_interval_sec ?? 5)
+
+const refreshOptions = computed(() => {
+  const base = FRONTEND_REFRESH_PRESETS.map((p) => ({
+    value: p.value,
+    label: ui.locale === 'en-US' ? p.labelEn : p.labelZh,
+  }))
+  if (!base.some((o) => o.value === filters.refreshIntervalSec)) {
+    base.push({
+      value: filters.refreshIntervalSec,
+      label: formatRefreshSec(filters.refreshIntervalSec, ui.locale),
+    })
+    base.sort((a, b) => a.value - b.value)
+  }
+  return base
+})
+
+function handleRefreshIntervalChange(val: number) {
+  filters.setRefreshIntervalSec(val)
+  const label = formatRefreshSec(filters.refreshIntervalSec, ui.locale)
+  toast.success(
+    filters.refreshIntervalSec === 0
+      ? '前端已切换为「即时推送」（跟随后端 WebSocket 实时到达）'
+      : `前端实时刷新已设为每 ${label}（后端采集仍保持 ${backendPollSec.value}s）`,
+  )
+}
+
+function handleManualRefresh() {
+  realtime.flushBufferedLive()
+  realtime.fetchSystemStatus()
+  lastStatusPollAt = Date.now()
+  filters.triggerRefresh()
+}
+
+function setupFrontendRefreshTimer() {
+  if (frontendRefreshTimer) {
+    window.clearInterval(frontendRefreshTimer)
+    frontendRefreshTimer = null
+  }
+  if (!filters.liveEnabled) return
+
+  // When switching to instant push or resuming live, flush buffered WS data immediately
+  if (filters.refreshIntervalSec === 0) {
+    realtime.flushBufferedLive()
+    frontendRefreshTimer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (now - lastStatusPollAt >= 15000) {
+        lastStatusPollAt = now
+        realtime.fetchSystemStatus()
+      }
+      if (now - filters.lastRefreshAt >= 30000) {
+        filters.triggerAutoRefresh()
+      }
+    }, 5000)
+    return
+  }
+
+  const ms = filters.refreshIntervalSec * 1000
+  frontendRefreshTimer = window.setInterval(() => {
+    if (document.visibilityState !== 'visible') return
+    realtime.flushBufferedLive()
+    filters.triggerAutoRefresh()
+    const now = Date.now()
+    if (now - lastStatusPollAt >= Math.max(ms, 10000)) {
+      lastStatusPollAt = now
+      realtime.fetchSystemStatus()
+    }
+  }, ms)
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState !== 'visible' || !filters.liveEnabled) return
+  realtime.flushBufferedLive()
+  const elapsedMs = Date.now() - filters.lastRefreshAt
+  const targetMs = filters.refreshIntervalSec > 0 ? filters.refreshIntervalSec * 1000 : 15000
+  if (elapsedMs >= targetMs) {
+    filters.triggerAutoRefresh()
+    realtime.fetchSystemStatus()
+    lastStatusPollAt = Date.now()
+  }
+}
+
 function applyCustomRange() {
   if (!customStartInput.value || !customEndInput.value) return
   filters.setCustomRange(customStartInput.value, customEndInput.value)
@@ -103,6 +194,15 @@ function setupKioskCarousel() {
 }
 
 watch(() => [ui.kioskMode, ui.kioskAutoRotateSec], setupKioskCarousel)
+watch(
+  () => [filters.liveEnabled, filters.refreshIntervalSec],
+  ([enabled], [prevEnabled]) => {
+    if (enabled && prevEnabled === false) {
+      realtime.flushBufferedLive()
+    }
+    setupFrontendRefreshTimer()
+  },
+)
 
 onMounted(async () => {
   realtime.connectWs()
@@ -110,21 +210,20 @@ onMounted(async () => {
     realtime.fetchInventory().catch(() => {}),
     realtime.fetchSystemStatus().catch(() => {}),
   ])
+  lastStatusPollAt = Date.now()
   clockTimer = window.setInterval(() => {
     clockText.value = new Date().toLocaleTimeString()
   }, 1000)
-  statusPollTimer = window.setInterval(() => {
-    if (filters.liveEnabled) {
-      realtime.fetchSystemStatus()
-    }
-  }, 15000)
+  setupFrontendRefreshTimer()
   setupKioskCarousel()
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onUnmounted(() => {
   if (clockTimer) window.clearInterval(clockTimer)
   if (kioskRotateTimer) window.clearInterval(kioskRotateTimer)
-  if (statusPollTimer) window.clearInterval(statusPollTimer)
+  if (frontendRefreshTimer) window.clearInterval(frontendRefreshTimer)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
 
@@ -143,7 +242,9 @@ onUnmounted(() => {
         </div>
         <div v-if="!ui.sidebarCollapsed" class="min-w-0">
           <div class="truncate text-sm font-semibold tracking-tight">{{ $t('app.title') }}</div>
-          <div class="truncate text-[10px] text-slate-400">5s Telemetry · TSDB</div>
+          <div class="truncate text-[10px] text-slate-400 font-mono tabular-nums">
+            采集 {{ backendPollSec }}s · 刷新 {{ formatRefreshSec(filters.refreshIntervalSec, ui.locale) }}
+          </div>
         </div>
       </div>
 
@@ -336,26 +437,46 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Live 5s Toggle -->
-          <button
-            class="obs-btn !px-2.5"
-            :class="filters.liveEnabled ? '!border-emerald-500/40 text-emerald-600 dark:text-emerald-400' : ''"
-            @click="filters.toggleLive()"
+          <!-- Decoupled Frontend Live Toggle + Refresh Interval Selector -->
+          <div
+            class="inline-flex items-center rounded-lg border bg-[var(--bg-surface)] overflow-hidden"
+            :class="filters.liveEnabled ? 'border-emerald-500/40' : 'border-[var(--border-subtle)]'"
           >
-            <span
-              class="h-2 w-2 rounded-full"
-              :class="
-                filters.liveEnabled && realtime.wsConnected
-                  ? 'bg-emerald-500 animate-pulse'
-                  : 'bg-slate-400'
+            <button
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--bg-elevated)]"
+              :class="filters.liveEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--text-primary)]'"
+              :title="
+                filters.liveEnabled
+                  ? `暂停前端自动刷新（当前：${formatRefreshSec(filters.refreshIntervalSec, ui.locale)}；后端采集：${backendPollSec}s）`
+                  : '恢复前端自动刷新'
               "
-            />
-            <span class="hidden sm:inline">{{ filters.liveEnabled ? $t('app.live') : $t('app.paused') }}</span>
-            <Pause v-if="filters.liveEnabled" class="h-3 w-3" />
-            <Play v-else class="h-3 w-3" />
-          </button>
+              @click="filters.toggleLive()"
+            >
+              <span
+                class="h-2 w-2 rounded-full"
+                :class="
+                  filters.liveEnabled && realtime.wsConnected
+                    ? 'bg-emerald-500 animate-pulse'
+                    : 'bg-slate-400'
+                "
+              />
+              <span class="hidden sm:inline">{{ filters.liveEnabled ? $t('app.live') : $t('app.paused') }}</span>
+              <Pause v-if="filters.liveEnabled" class="h-3 w-3" />
+              <Play v-else class="h-3 w-3" />
+            </button>
+            <select
+              :value="filters.refreshIntervalSec"
+              class="border-l border-[var(--border-subtle)] bg-transparent px-1.5 py-1.5 font-mono text-[11px] outline-none cursor-pointer hover:bg-[var(--bg-elevated)]"
+              :title="`前端页面刷新频率（独立于后端 ${backendPollSec}s 采集周期）`"
+              @change="handleRefreshIntervalChange(Number(($event.target as HTMLSelectElement).value))"
+            >
+              <option v-for="opt in refreshOptions" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
 
-          <button class="obs-btn !p-1.5" :title="$t('app.refresh')" @click="filters.triggerRefresh()">
+          <button class="obs-btn !p-1.5" :title="$t('app.refresh')" @click="handleManualRefresh">
             <RefreshCw class="h-3.5 w-3.5" />
           </button>
 

@@ -22,9 +22,13 @@ const timeline = ref<{ start: string; end: string; tracks: TimelineTrack[] } | n
 const loading = ref(false)
 const saving = ref(false)
 
-async function loadAll() {
+let silentInFlight = false
+
+async function loadAll(silent = false) {
   const id = String(route.params.id)
-  loading.value = true
+  if (silent && (loading.value || silentInFlight)) return
+  if (silent) silentInFlight = true
+  else loading.value = true
   try {
     const dev = await apiFetch<MiDevice>(`/devices/${id}?include_disabled=true`)
     device.value = dev
@@ -48,7 +52,8 @@ async function loadAll() {
     series.value = tsRes.series.filter((s) => s.value_type === 'numeric')
     timeline.value = tlRes
   } finally {
-    loading.value = false
+    if (silent) silentInFlight = false
+    else loading.value = false
   }
 }
 
@@ -100,8 +105,9 @@ function exportDeviceCsv() {
   window.open(`/api/v1/exports/data${q}`, '_blank')
 }
 
-watch(() => [route.params.id, filters.timeRange.start, filters.timeRange.end], loadAll)
-onMounted(loadAll)
+watch(() => route.params.id, () => loadAll(false))
+watch(() => [filters.timeRange.start, filters.timeRange.end], () => loadAll(filters.lastRefreshSource === 'auto'))
+onMounted(() => loadAll(false))
 </script>
 
 <template>

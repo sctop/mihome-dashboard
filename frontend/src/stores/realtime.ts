@@ -13,6 +13,8 @@ export interface LiveSamplePoint {
   q: number
 }
 
+const MAX_BUFFERED_BATCHES = 300
+
 export const useRealtimeStore = defineStore('realtime', () => {
   const wsConnected = ref(false)
   const lastPulseAt = ref<number>(0)
@@ -20,16 +22,106 @@ export const useRealtimeStore = defineStore('realtime', () => {
   const storageStats = ref<any>(null)
   const latestMetrics = ref<Record<number, LiveSamplePoint>>({})
   const latestBatch = ref<LiveSamplePoint[]>([])
+  const latestBatches = ref<LiveSamplePoint[][]>([])
   const batchSeq = ref(0)
+  const bufferedBatchCount = ref(0)
 
   const homes = ref<MiHome[]>([])
   const devices = ref<MiDevice[]>([])
   const inventoryLoaded = ref(false)
 
   let socket: WebSocket | null = null
-  let reconnectTimer: number | null = null
-  let pingTimer: number | null = null
+  let reconnectTimer: ReturnType<typeof globalThis.setTimeout> | null = null
+  let pingTimer: ReturnType<typeof globalThis.setInterval> | null = null
   let intentionalClose = false
+
+  // Pending WS buffer used when frontend refresh cadence is decoupled from backend polling (or paused)
+  let pendingMetricBatches: LiveSamplePoint[][] = []
+  let pendingCollectorStatus: CollectorStatus | null = null
+
+  function applyMetricBatches(batches: LiveSamplePoint[][]) {
+    if (!batches.length) return
+    const next = { ...latestMetrics.value }
+    const byMetric = new Map<number, LiveSamplePoint>()
+    const flattened: LiveSamplePoint[] = []
+
+    for (const batch of batches) {
+      for (const pt of batch) {
+        next[pt.m] = pt
+        byMetric.set(pt.m, pt)
+        flattened.push(pt)
+      }
+    }
+
+    latestMetrics.value = next
+    latestBatch.value = flattened
+    latestBatches.value = batches
+    batchSeq.value++
+    lastPulseAt.value = Date.now()
+
+    // Sync latest live values back into devices array in place
+    for (const d of devices.value) {
+      for (const m of d.metrics) {
+        const hit = byMetric.get(m.id)
+        if (hit && hit.q !== 2) {
+          m.last_value_num = hit.v
+          m.last_value_text = hit.t
+          m.last_updated_at = hit.ts
+          d.is_online = true
+          d.last_seen_at = hit.ts
+        }
+      }
+    }
+  }
+
+  function ingestWsMessage(msg: any) {
+    const filters = useFilterStore()
+    const immediate = filters.liveEnabled && filters.refreshIntervalSec === 0
+
+    if (msg.channel === 'metrics' && Array.isArray(msg.points) && msg.points.length > 0) {
+      const pts = msg.points as LiveSamplePoint[]
+      if (immediate) {
+        if (pendingMetricBatches.length > 0) {
+          const all = [...pendingMetricBatches, pts]
+          pendingMetricBatches = []
+          bufferedBatchCount.value = 0
+          applyMetricBatches(all)
+        } else {
+          applyMetricBatches([pts])
+        }
+      } else {
+        pendingMetricBatches.push(pts)
+        if (pendingMetricBatches.length > MAX_BUFFERED_BATCHES) {
+          pendingMetricBatches.shift()
+        }
+        bufferedBatchCount.value = pendingMetricBatches.length
+      }
+    } else if (msg.channel === 'collector' && msg.status) {
+      if (immediate) {
+        pendingCollectorStatus = null
+        collectorStatus.value = msg.status
+      } else {
+        pendingCollectorStatus = msg.status
+      }
+    }
+  }
+
+  function flushBufferedLive(): boolean {
+    let flushed = false
+    if (pendingMetricBatches.length > 0) {
+      const batches = pendingMetricBatches
+      pendingMetricBatches = []
+      bufferedBatchCount.value = 0
+      applyMetricBatches(batches)
+      flushed = true
+    }
+    if (pendingCollectorStatus) {
+      collectorStatus.value = pendingCollectorStatus
+      pendingCollectorStatus = null
+      flushed = true
+    }
+    return flushed
+  }
 
   async function fetchInventory() {
     const res = await apiFetch<{ homes: MiHome[]; devices: MiDevice[] }>('/inventory')
@@ -91,8 +183,8 @@ export const useRealtimeStore = defineStore('realtime', () => {
 
     ws.onopen = () => {
       wsConnected.value = true
-      if (pingTimer) window.clearInterval(pingTimer)
-      pingTimer = window.setInterval(() => {
+      if (pingTimer) globalThis.clearInterval(pingTimer)
+      pingTimer = globalThis.setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send('ping')
         }
@@ -102,37 +194,7 @@ export const useRealtimeStore = defineStore('realtime', () => {
     ws.onmessage = (ev) => {
       if (ev.data === 'pong') return
       try {
-        const msg = JSON.parse(ev.data)
-        if (msg.channel === 'metrics' && Array.isArray(msg.points)) {
-          const next = { ...latestMetrics.value }
-          for (const pt of msg.points as LiveSamplePoint[]) {
-            next[pt.m] = pt
-          }
-          latestMetrics.value = next
-          latestBatch.value = msg.points
-          batchSeq.value++
-          lastPulseAt.value = Date.now()
-
-          // Sync live values back into devices array in place
-          const byMetric = new Map<number, LiveSamplePoint>()
-          for (const pt of msg.points as LiveSamplePoint[]) {
-            byMetric.set(pt.m, pt)
-          }
-          for (const d of devices.value) {
-            for (const m of d.metrics) {
-              const hit = byMetric.get(m.id)
-              if (hit && hit.q !== 2) {
-                m.last_value_num = hit.v
-                m.last_value_text = hit.t
-                m.last_updated_at = hit.ts
-                d.is_online = true
-                d.last_seen_at = hit.ts
-              }
-            }
-          }
-        } else if (msg.channel === 'collector' && msg.status) {
-          collectorStatus.value = msg.status
-        }
+        ingestWsMessage(JSON.parse(ev.data))
       } catch {
         // Ignore malformed message
       }
@@ -141,11 +203,11 @@ export const useRealtimeStore = defineStore('realtime', () => {
     ws.onclose = () => {
       wsConnected.value = false
       if (pingTimer) {
-        window.clearInterval(pingTimer)
+        globalThis.clearInterval(pingTimer)
         pingTimer = null
       }
       if (!intentionalClose) {
-        reconnectTimer = window.setTimeout(connectWs, 3000)
+        reconnectTimer = globalThis.setTimeout(connectWs, 3000)
       }
     }
 
@@ -156,8 +218,8 @@ export const useRealtimeStore = defineStore('realtime', () => {
 
   function disconnectWs() {
     intentionalClose = true
-    if (reconnectTimer) window.clearTimeout(reconnectTimer)
-    if (pingTimer) window.clearInterval(pingTimer)
+    if (reconnectTimer) globalThis.clearTimeout(reconnectTimer)
+    if (pingTimer) globalThis.clearInterval(pingTimer)
     if (socket) {
       socket.close()
       socket = null
@@ -172,10 +234,14 @@ export const useRealtimeStore = defineStore('realtime', () => {
     storageStats,
     latestMetrics,
     latestBatch,
+    latestBatches,
     batchSeq,
+    bufferedBatchCount,
     homes,
     devices,
     inventoryLoaded,
+    ingestWsMessage,
+    flushBufferedLive,
     fetchInventory,
     fetchSystemStatus,
     connectWs,

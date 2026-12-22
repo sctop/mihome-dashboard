@@ -51,8 +51,12 @@ function toggleGroup(id: string) {
   else selectedGroupIds.value.push(id)
 }
 
-async function runQuery() {
-  loading.value = true
+let silentInFlight = false
+
+async function runQuery(silent = false) {
+  if (silent && (loading.value || silentInFlight)) return
+  if (silent) silentInFlight = true
+  else loading.value = true
   try {
     const { start, end } = filters.timeRange
     if (compareEnabled.value && selectedMetricIds.value.length > 0) {
@@ -97,7 +101,8 @@ async function runQuery() {
     })
     heatmapData.value = await apiFetch(`/metrics/heatmap${hq}`)
   } finally {
-    loading.value = false
+    if (silent) silentInFlight = false
+    else loading.value = false
   }
 }
 
@@ -109,13 +114,16 @@ watch(
     compareEnabled.value,
     compareOffsetHours.value,
     heatmapRole.value,
-    filters.timeRange.start,
-    filters.timeRange.end,
     filters.homeId,
     filters.roomId,
   ],
-  runQuery,
+  () => runQuery(false),
   { deep: true },
+)
+
+watch(
+  () => [filters.timeRange.start, filters.timeRange.end],
+  () => runQuery(filters.lastRefreshSource === 'auto'),
 )
 
 onMounted(async () => {

@@ -54,6 +54,7 @@ const toast = useToastStore()
 const ui = useUiStore()
 
 const loading = ref(false)
+let silentFetchInFlight = false
 const capturing = ref(false)
 const fullscreenOpen = ref(false)
 const cardRootRef = ref<HTMLElement | null>(null)
@@ -424,17 +425,20 @@ const gridColumnsClass = computed(() => {
 })
 
 // ---------------- Data Fetching ----------------
-async function fetchData() {
+async function fetchData(silent = false) {
   const t = props.widget.type
   const c = cfg.value
   const { start, end } = effTimeRange.value
 
   if (t === 'collector_health') {
-    await realtime.fetchSystemStatus()
+    if (!silent) await realtime.fetchSystemStatus()
     return
   }
 
-  loading.value = true
+  if (silent && (loading.value || silentFetchInFlight)) return
+  if (silent) silentFetchInFlight = true
+  else loading.value = true
+
   try {
     if (t === 'kpi_metric') {
       if (c.mode === 'virtual_group') {
@@ -563,58 +567,93 @@ async function fetchData() {
       }
     }
   } finally {
-    loading.value = false
+    if (silent) silentFetchInFlight = false
+    else loading.value = false
   }
 }
 
-// Smoothly append 5s WebSocket live ticks directly into active line charts (metrics + virtual groups!)
+// Smoothly append flushed WebSocket live batches into active line charts (metrics + virtual groups)
+// Preserves every backend 5s sample even when frontend refreshes on a slower cadence (e.g. 10s/30s)!
 watch(
   () => realtime.batchSeq,
   () => {
     if (!filters.liveEnabled || props.widget.type !== 'realtime_line' || !lineSeries.value.length) return
-    const pts = realtime.latestBatch
-    if (!pts.length) return
-    const byMid = new Map(pts.map((p) => [p.m, p]))
-    const latestTs = pts[pts.length - 1]?.ts || new Date().toISOString()
-    let mutated = false
+    const batches = realtime.latestBatches.length
+      ? realtime.latestBatches
+      : realtime.latestBatch.length
+        ? [realtime.latestBatch]
+        : []
+    if (!batches.length) return
 
-    const updated = lineSeries.value.map((s) => {
-      if (s.is_comparison) return s
-      if (s.kind === 'metric' && s.metric_id) {
-        const hit = byMid.get(s.metric_id)
-        if (!hit || hit.v == null) return s
-        mutated = true
-        const nextPts = [...s.points, { ts: hit.ts, v: hit.v, t: hit.t }]
-        if (nextPts.length > 720) nextPts.shift()
-        return { ...s, points: nextPts, stats: { ...s.stats, latest: hit.v } }
-      }
-      if (s.kind === 'virtual_group' && s.group_id) {
-        const vg = virtualGroups.value.find((g) => g.id === s.group_id)
-        if (!vg) return s
-        const touched = vg.items.some((it) => byMid.has(it.metric_id))
-        if (!touched) return s
-        const vals: number[] = []
-        for (const it of vg.items) {
-          const live = realtime.latestMetrics[it.metric_id]
-          if (live && live.v != null) vals.push(live.v * (it.weight || 1))
+    let mutated = false
+    let updated = lineSeries.value
+
+    for (const pts of batches) {
+      if (!pts.length) continue
+      const byMid = new Map(pts.map((p) => [p.m, p]))
+      const latestTs = pts[pts.length - 1]?.ts || new Date().toISOString()
+
+      updated = updated.map((s) => {
+        if (s.is_comparison) return s
+        if (s.kind === 'metric' && s.metric_id) {
+          const hit = byMid.get(s.metric_id)
+          if (!hit || hit.v == null) return s
+          const lastTs = s.points[s.points.length - 1]?.ts
+          if (lastTs && hit.ts <= lastTs) return s
+          mutated = true
+          const nextPts = [...s.points, { ts: hit.ts, v: hit.v, t: hit.t }]
+          if (nextPts.length > 720) nextPts.shift()
+          return {
+            ...s,
+            points: nextPts,
+            stats: {
+              ...s.stats,
+              latest: hit.v,
+              min: s.stats.min != null ? Math.min(s.stats.min, hit.v) : hit.v,
+              max: s.stats.max != null ? Math.max(s.stats.max, hit.v) : hit.v,
+            },
+          }
         }
-        if (!vals.length) return s
-        const v =
-          vg.aggregation === 'avg'
-            ? vals.reduce((a, b) => a + b, 0) / vals.length
-            : vg.aggregation === 'max'
-              ? Math.max(...vals)
-              : vg.aggregation === 'min'
-                ? Math.min(...vals)
-                : vals.reduce((a, b) => a + b, 0)
-        const rounded = Number(v.toFixed(3))
-        mutated = true
-        const nextPts = [...s.points, { ts: latestTs, v: rounded }]
-        if (nextPts.length > 720) nextPts.shift()
-        return { ...s, points: nextPts, stats: { ...s.stats, latest: rounded } }
-      }
-      return s
-    })
+        if (s.kind === 'virtual_group' && s.group_id) {
+          const vg = virtualGroups.value.find((g) => g.id === s.group_id)
+          if (!vg) return s
+          const touched = vg.items.some((it) => byMid.has(it.metric_id))
+          if (!touched) return s
+          const lastTs = s.points[s.points.length - 1]?.ts
+          if (lastTs && latestTs <= lastTs) return s
+          const vals: number[] = []
+          for (const it of vg.items) {
+            const batchPt = byMid.get(it.metric_id)
+            const live = batchPt ?? realtime.latestMetrics[it.metric_id]
+            if (live && live.v != null) vals.push(live.v * (it.weight || 1))
+          }
+          if (!vals.length) return s
+          const v =
+            vg.aggregation === 'avg'
+              ? vals.reduce((a, b) => a + b, 0) / vals.length
+              : vg.aggregation === 'max'
+                ? Math.max(...vals)
+                : vg.aggregation === 'min'
+                  ? Math.min(...vals)
+                  : vals.reduce((a, b) => a + b, 0)
+          const rounded = Number(v.toFixed(3))
+          mutated = true
+          const nextPts = [...s.points, { ts: latestTs, v: rounded }]
+          if (nextPts.length > 720) nextPts.shift()
+          return {
+            ...s,
+            points: nextPts,
+            stats: {
+              ...s.stats,
+              latest: rounded,
+              min: s.stats.min != null ? Math.min(s.stats.min, rounded) : rounded,
+              max: s.stats.max != null ? Math.max(s.stats.max, rounded) : rounded,
+            },
+          }
+        }
+        return s
+      })
+    }
     if (mutated) lineSeries.value = updated
   },
 )
@@ -623,15 +662,32 @@ watch(
   () => [
     effHomeId.value,
     effRoomId.value,
-    effTimeRange.value.start,
-    effTimeRange.value.end,
     props.widget.config,
     localEnergyGran.value,
     localHeatmapDim.value,
     localGridCategory.value,
   ],
-  fetchData,
+  () => fetchData(false),
   { deep: true },
+)
+
+watch(
+  () => [effTimeRange.value.start, effTimeRange.value.end],
+  () => {
+    const isAuto = filters.lastRefreshSource === 'auto'
+    // When WS is live and refresh cadence < 60s, realtime_line already gets exact flushed WS batches
+    if (
+      isAuto &&
+      props.widget.type === 'realtime_line' &&
+      lineSeries.value.length > 0 &&
+      !cfg.value.compare_offset_hours &&
+      realtime.wsConnected &&
+      filters.refreshIntervalSec < 60
+    ) {
+      return
+    }
+    fetchData(isAuto)
+  },
 )
 
 // Refetch sparklines once realtime.devices finishes hydrating after initial mount
@@ -644,7 +700,7 @@ watch(
         : '',
   (next, prev) => {
     if (next && next !== prev) {
-      fetchData()
+      fetchData(false)
     }
   },
 )
@@ -748,7 +804,7 @@ async function handleCopyImage(fromFullscreen = false) {
           <button
             class="rounded p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
             title="刷新此组件"
-            @click="fetchData"
+            @click="fetchData(false)"
           >
             <RefreshCw class="h-3.5 w-3.5" :class="loading ? 'animate-spin text-brand' : ''" />
           </button>
@@ -1251,7 +1307,7 @@ async function handleCopyImage(fromFullscreen = false) {
               </span>
             </div>
             <div class="flex items-center gap-1.5" data-no-capture="true">
-              <button class="obs-btn !py-1 !text-xs" @click="fetchData">
+              <button class="obs-btn !py-1 !text-xs" @click="fetchData(false)">
                 <RefreshCw class="h-3.5 w-3.5" :class="loading ? 'animate-spin' : ''" /> 刷新
               </button>
               <button class="obs-btn !py-1 !text-xs" :disabled="capturing" @click="handleCopyImage(true)">

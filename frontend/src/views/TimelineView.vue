@@ -10,14 +10,19 @@ const loading = ref(false)
 const timelineData = ref<{ start: string; end: string; tracks: TimelineTrack[] } | null>(null)
 const chartRef = ref<any>(null)
 
-async function loadTimeline() {
-  loading.value = true
+let silentInFlight = false
+
+async function loadTimeline(silent = false) {
+  if (silent && (loading.value || silentInFlight)) return
+  if (silent) silentInFlight = true
+  else loading.value = true
   try {
     const { start, end } = filters.timeRange
     const q = buildQuery({ start, end, home_id: filters.homeId, room_id: filters.roomId })
     timelineData.value = await apiFetch(`/metrics/timeline${q}`)
   } finally {
-    loading.value = false
+    if (silent) silentInFlight = false
+    else loading.value = false
   }
 }
 
@@ -28,8 +33,9 @@ function fmtDuration(sec: number) {
   return `${m}m ${Math.round(sec % 60)}s`
 }
 
-watch(() => [filters.homeId, filters.roomId, filters.timeRange.start, filters.timeRange.end], loadTimeline)
-onMounted(loadTimeline)
+watch(() => [filters.homeId, filters.roomId], () => loadTimeline(false))
+watch(() => [filters.timeRange.start, filters.timeRange.end], () => loadTimeline(filters.lastRefreshSource === 'auto'))
+onMounted(() => loadTimeline(false))
 </script>
 
 <template>
