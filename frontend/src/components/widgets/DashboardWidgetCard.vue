@@ -712,8 +712,7 @@ async function handleCopyImage(fromFullscreen = false) {
   if (capturing.value) return
   capturing.value = true
   try {
-    const blob = await captureCurrentWidgetBlob(fromFullscreen)
-    await copyPngBlobToClipboard(blob)
+    await copyPngBlobToClipboard(captureCurrentWidgetBlob(fromFullscreen))
     toast.success('组件图片已复制到剪贴板')
   } catch (e: any) {
     toast.fromError(e, '复制到剪贴板失败')

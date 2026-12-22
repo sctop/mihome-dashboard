@@ -52,13 +52,18 @@ const ui = useUiStore()
 const chartRef = ref<InstanceType<typeof VChart> | null>(null)
 
 function getPngDataUrl(): string | null {
-  const inst = (chartRef.value as any)?.chart
-  if (!inst) return null
-  return inst.getDataURL({
+  const vc = chartRef.value as any
+  if (!vc) return null
+  const opts = {
     type: 'png',
     pixelRatio: 2,
     backgroundColor: ui.isDark ? '#12161F' : '#FFFFFF',
-  })
+  }
+  if (typeof vc.getDataURL === 'function') {
+    return vc.getDataURL(opts)
+  }
+  const inst = vc.chart?.value ?? vc.chart
+  return inst?.getDataURL?.(opts) ?? null
 }
 
 function exportPng(filename = 'mihome-chart.png') {
