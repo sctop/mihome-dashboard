@@ -543,6 +543,7 @@ async function fetchData(silent = false) {
         end,
         semantic_role: c.semantic_role || 'power',
         metric_id: c.metric_id || null,
+        device_ids: (c.device_ids || []).join(','),
         agg: c.agg || 'auto',
         dimension: dim,
         home_id: effHomeId.value,

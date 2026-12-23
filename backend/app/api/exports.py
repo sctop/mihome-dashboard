@@ -185,6 +185,21 @@ async def export_data(
     )
 
 
+def _parse_uuid_csv(raw: str | None) -> list[uuid.UUID] | None:
+    if not raw:
+        return None
+    out: list[uuid.UUID] = []
+    for part in raw.split(","):
+        p = part.strip()
+        if not p:
+            continue
+        try:
+            out.append(uuid.UUID(p))
+        except ValueError:
+            continue
+    return out or None
+
+
 @router.get("/tariff-bill")
 async def export_tariff_bill(
     format: str = Query(default="csv", pattern="^(csv|json)$"),
@@ -193,6 +208,7 @@ async def export_tariff_bill(
     all_time: bool = Query(default=False),
     home_id: uuid.UUID | None = Query(default=None),
     room_id: uuid.UUID | None = Query(default=None),
+    device_ids: str | None = Query(default=None),
     tz: str | None = Query(default=None),
     ts_format: str = Query(default="excel", pattern="^(excel|iso|unix_s|unix_ms)$"),
     db: AsyncSession = Depends(get_db),
@@ -204,11 +220,19 @@ async def export_tariff_bill(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    parsed_device_ids = _parse_uuid_csv(device_ids)
     stamp = datetime.now(tz_obj).strftime("%Y%m%d_%H%M%S")
 
     if format == "json":
         data = await query_energy_and_tariff(
-            db, s, e, granularity="day", home_id=home_id, room_id=room_id, tz_name=tz_name
+            db,
+            s,
+            e,
+            granularity="day",
+            home_id=home_id,
+            room_id=room_id,
+            device_ids=parsed_device_ids,
+            tz_name=tz_name,
         )
         return JSONResponse(
             content=data,
@@ -221,6 +245,7 @@ async def export_tariff_bill(
         e,
         home_id=home_id,
         room_id=room_id,
+        device_ids=parsed_device_ids,
         tz_name=tz_name,
         ts_format=ts_format,
     )
@@ -240,6 +265,7 @@ async def export_energy_detail(
     all_time: bool = Query(default=False),
     home_id: uuid.UUID | None = Query(default=None),
     room_id: uuid.UUID | None = Query(default=None),
+    device_ids: str | None = Query(default=None),
     tz: str | None = Query(default=None),
     ts_format: str = Query(default="excel", pattern="^(excel|iso|unix_s|unix_ms)$"),
     db: AsyncSession = Depends(get_db),
@@ -252,6 +278,7 @@ async def export_energy_detail(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    parsed_device_ids = _parse_uuid_csv(device_ids)
     stamp = datetime.now(tz_obj).strftime("%Y%m%d_%H%M%S")
 
     if format == "json":
@@ -262,6 +289,7 @@ async def export_energy_detail(
             granularity=granularity,
             home_id=home_id,
             room_id=room_id,
+            device_ids=parsed_device_ids,
             tz_name=tz_name,
             ts_format=ts_format,
         )
@@ -277,6 +305,7 @@ async def export_energy_detail(
         granularity=granularity,
         home_id=home_id,
         room_id=room_id,
+        device_ids=parsed_device_ids,
         tz_name=tz_name,
         ts_format=ts_format,
     )

@@ -726,12 +726,20 @@ async def generate_tariff_bill_csv(
     end: datetime,
     home_id: uuid.UUID | None = None,
     room_id: uuid.UUID | None = None,
+    device_ids: list[uuid.UUID] | None = None,
     tz_name: str = "Asia/Shanghai",
     ts_format: str = "excel",
 ) -> str:
     tz, _ = parse_timezone(tz_name)
     data = await query_energy_and_tariff(
-        db, start, end, granularity="day", home_id=home_id, room_id=room_id, tz_name=tz_name
+        db,
+        start,
+        end,
+        granularity="day",
+        home_id=home_id,
+        room_id=room_id,
+        device_ids=device_ids,
+        tz_name=tz_name,
     )
     buf = io.StringIO()
     buf.write("\ufeff")
@@ -769,6 +777,7 @@ async def generate_energy_detail_report(
     granularity: str = "hour",
     home_id: uuid.UUID | None = None,
     room_id: uuid.UUID | None = None,
+    device_ids: list[uuid.UUID] | None = None,
     tz_name: str = "Asia/Shanghai",
     ts_format: str = "excel",
 ) -> dict[str, Any]:
@@ -782,6 +791,7 @@ async def generate_energy_detail_report(
         granularity=g,
         home_id=home_id,
         room_id=room_id,
+        device_ids=device_ids,
         tz_name=tz_name,
         apply_baseline=False,
     )
@@ -823,6 +833,7 @@ async def generate_energy_detail_csv(
     granularity: str = "hour",
     home_id: uuid.UUID | None = None,
     room_id: uuid.UUID | None = None,
+    device_ids: list[uuid.UUID] | None = None,
     tz_name: str = "Asia/Shanghai",
     ts_format: str = "excel",
 ) -> str:
@@ -833,6 +844,7 @@ async def generate_energy_detail_csv(
         granularity=granularity,
         home_id=home_id,
         room_id=room_id,
+        device_ids=device_ids,
         tz_name=tz_name,
         ts_format=ts_format,
     )

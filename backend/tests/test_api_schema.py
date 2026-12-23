@@ -60,6 +60,17 @@ def test_fastapi_routes_and_openapi_schema():
     dev_params = {p["name"] for p in schema["paths"]["/api/v1/devices"]["get"].get("parameters", [])}
     assert "include_disabled" in inv_params
     assert "include_disabled" in dev_params
+
+    # Verify heatmap, timeline, energy & bill export device/metric filters
+    heatmap_params = {p["name"] for p in schema["paths"]["/api/v1/metrics/heatmap"]["get"].get("parameters", [])}
+    assert {"device_ids", "metric_ids", "metric_id", "semantic_role", "agg", "dimension"}.issubset(heatmap_params)
+    timeline_params = {p["name"] for p in schema["paths"]["/api/v1/metrics/timeline"]["get"].get("parameters", [])}
+    assert {"device_ids", "metric_ids", "only_active_or_changed", "power_threshold_w"}.issubset(timeline_params)
+    bill_params = {p["name"] for p in schema["paths"]["/api/v1/exports/tariff-bill"]["get"].get("parameters", [])}
+    assert "device_ids" in bill_params
+    detail_params = {p["name"] for p in schema["paths"]["/api/v1/exports/energy-detail"]["get"].get("parameters", [])}
+    assert "device_ids" in detail_params
+
     schemas = schema["components"]["schemas"]
     assert "enabled" in schemas["ScopeToggleRequest"]["properties"]
     assert "enabled" in schemas["DeviceUpdateRequest"]["properties"]

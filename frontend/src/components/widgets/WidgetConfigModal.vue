@@ -415,6 +415,7 @@ function submit() {
       ...commonScope,
       semantic_role: form.semantic_role,
       metric_id: form.heatmap_metric_id.length ? form.heatmap_metric_id[0] : null,
+      device_ids: form.device_ids,
       agg: form.heatmap_agg,
       dimension: form.heatmap_dimension,
       min_lock: parseOptNum(form.heatmap_min_lock),
@@ -840,7 +841,19 @@ function submit() {
               </div>
 
               <div>
-                <label class="mb-1 block font-medium">或绑定单个设备指标（单选，留空则按上方语义类别汇总）</label>
+                <label class="mb-1 block font-medium">限定参与热力图聚合的设备（多选，留空则按上方语义类别汇总）</label>
+                <DeviceMetricTreePicker
+                  :model-value="form.device_ids"
+                  mode="devices"
+                  :home-id="form.home_id || null"
+                  :room-id="form.room_id || null"
+                  empty-hint="留空则按当前范围自动汇总该类别设备"
+                  @update:model-value="form.device_ids = $event.map(String)"
+                />
+              </div>
+
+              <div>
+                <label class="mb-1 block font-medium">或直接绑定单个设备指标（单选，优先级高于上方设备多选）</label>
                 <DeviceMetricTreePicker
                   :model-value="form.heatmap_metric_id"
                   mode="metrics"
@@ -848,7 +861,7 @@ function submit() {
                   :value-types="['numeric']"
                   :home-id="form.home_id || null"
                   :room-id="form.room_id || null"
-                  empty-hint="未绑定单指标（将按语义类别聚合）"
+                  empty-hint="未绑定单指标（将按上方语义类别与设备筛选聚合）"
                   @update:model-value="form.heatmap_metric_id = $event.map(Number)"
                 />
               </div>

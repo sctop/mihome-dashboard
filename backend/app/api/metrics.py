@@ -220,22 +220,27 @@ async def get_heatmap(
     end: datetime | None = Query(default=None),
     semantic_role: str = Query(default="power"),
     metric_id: int | None = Query(default=None),
+    metric_ids: str | None = Query(default=None),
     home_id: uuid.UUID | None = Query(default=None),
     room_id: uuid.UUID | None = Query(default=None),
+    device_ids: str | None = Query(default=None),
     agg: str = Query(default="auto", pattern="^(auto|sum|avg|max)$"),
     dimension: str = Query(default="date_hour", pattern="^(date_hour|weekday_hour)$"),
     tz: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     s, e = _parse_range(start, end, default_hours=24 * 7)
+    mids = [int(x) for x in metric_ids.split(",") if x.strip().isdigit()] if metric_ids else None
     return await query_heatmap(
         db,
         start=s,
         end=e,
         semantic_role=semantic_role,
         metric_id=metric_id,
+        metric_ids=mids,
         home_id=home_id,
         room_id=room_id,
+        device_ids=_parse_uuid_csv(device_ids),
         tz_name=tz or get_settings().tz,
         agg=agg,
         dimension=dimension,

@@ -1,6 +1,18 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
-import { Zap, Download, Plus, Trash2, Check, Coins, Camera, SlidersHorizontal } from 'lucide-vue-next'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import {
+  Zap,
+  Download,
+  Plus,
+  Trash2,
+  Check,
+  Coins,
+  Camera,
+  SlidersHorizontal,
+  Filter,
+  Search,
+  RotateCcw,
+} from 'lucide-vue-next'
 import { apiFetch, buildQuery } from '@/api/client'
 import { useFilterStore } from '@/stores/filters'
 import { useRealtimeStore } from '@/stores/realtime'
@@ -10,11 +22,40 @@ import ShareDonutChart from '@/components/charts/ShareDonutChart.vue'
 import EnergyCalibrationModal from '@/components/energy/EnergyCalibrationModal.vue'
 import type { TariffPlan } from '@/types/api'
 
+const ENERGY_VIEW_FILTER_KEY = 'mihome_energy_view_device_ids_v1'
+
+function loadStoredViewDeviceIds(): string[] | null {
+  try {
+    if (typeof localStorage === 'undefined') return null
+    const raw = localStorage.getItem(ENERGY_VIEW_FILTER_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.map(String) : null
+  } catch {
+    return null
+  }
+}
+
+function saveStoredViewDeviceIds(ids: string[] | null) {
+  try {
+    if (typeof localStorage === 'undefined') return
+    if (ids === null) localStorage.removeItem(ENERGY_VIEW_FILTER_KEY)
+    else localStorage.setItem(ENERGY_VIEW_FILTER_KEY, JSON.stringify(ids))
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const filters = useFilterStore()
 const realtime = useRealtimeStore()
 const toast = useToastStore()
 
 const granularity = ref<'auto' | 'hour' | 'day' | 'month'>('auto')
+const shareGroupBy = ref<'room' | 'device'>('room')
+const selectorTab = ref<'view' | 'billing'>('view')
+const deviceSearch = ref('')
+const viewSelectedDeviceIds = ref<string[] | null>(loadStoredViewDeviceIds())
+
 const loading = ref(false)
 const energyData = ref<any>(null)
 const shareData = ref<any>(null)
@@ -25,9 +66,63 @@ const editingPlanId = ref<string | null>(null)
 const barChartRef = ref<any>(null)
 const togglingDeviceId = ref<string | null>(null)
 
+const billingCandidates = computed<any[]>(() => energyData.value?.billing_candidates || [])
+
+const filteredCandidates = computed(() => {
+  const q = deviceSearch.value.trim().toLowerCase()
+  if (!q) return billingCandidates.value
+  return billingCandidates.value.filter(
+    (c: any) =>
+      String(c.device_name || '').toLowerCase().includes(q) ||
+      String(c.room_name || '').toLowerCase().includes(q) ||
+      String(c.home_name || '').toLowerCase().includes(q),
+  )
+})
+
+const isViewFilterActive = computed(() => viewSelectedDeviceIds.value !== null)
+
+// Effective devices currently included in view filter mode
+const effectiveViewDeviceIds = computed<string[]>(() => {
+  const cands = billingCandidates.value
+  if (viewSelectedDeviceIds.value !== null) {
+    if (!cands.length) return viewSelectedDeviceIds.value
+    const validSet = new Set(cands.map((c: any) => c.device_id))
+    return viewSelectedDeviceIds.value.filter((id) => validSet.has(id))
+  }
+  return cands.filter((c: any) => c.billing_enabled).map((c: any) => c.device_id)
+})
+
+const hasEmptyViewFilter = computed(
+  () => viewSelectedDeviceIds.value !== null && effectiveViewDeviceIds.value.length === 0,
+)
+
+function setViewDeviceIds(ids: string[] | null) {
+  viewSelectedDeviceIds.value = ids
+  saveStoredViewDeviceIds(ids)
+}
+
+function toggleViewDevice(deviceId: string) {
+  const cur = new Set(effectiveViewDeviceIds.value)
+  if (cur.has(deviceId)) cur.delete(deviceId)
+  else cur.add(deviceId)
+  setViewDeviceIds(Array.from(cur))
+}
+
+function selectAllViewDevices() {
+  setViewDeviceIds(billingCandidates.value.map((c: any) => c.device_id))
+}
+
+function clearViewDevices() {
+  setViewDeviceIds([])
+}
+
+function resetViewFilterToBilling() {
+  setViewDeviceIds(null)
+}
+
 async function toggleBillingDevice(deviceId: string, currentEnabled: boolean) {
   togglingDeviceId.value = deviceId
-  const cand = (energyData.value?.billing_candidates || []).find((c: any) => c.device_id === deviceId)
+  const cand = billingCandidates.value.find((c: any) => c.device_id === deviceId)
   try {
     await apiFetch(`/devices/${deviceId}`, {
       method: 'PATCH',
@@ -43,7 +138,7 @@ async function toggleBillingDevice(deviceId: string, currentEnabled: boolean) {
 }
 
 async function setAllBillingDevices(enableAll: boolean) {
-  const cands: Array<{ device_id: string }> = energyData.value?.billing_candidates || []
+  const cands: Array<{ device_id: string }> = billingCandidates.value
   if (!cands.length) return
   const candidateIds = cands.map((x) => x.device_id)
   try {
@@ -89,23 +184,56 @@ async function loadData(silent = false) {
   else loading.value = true
   try {
     const { start, end } = filters.timeRange
+    const activeDeviceIdsParam =
+      viewSelectedDeviceIds.value !== null && effectiveViewDeviceIds.value.length > 0
+        ? effectiveViewDeviceIds.value.join(',')
+        : null
+
+    if (hasEmptyViewFilter.value && billingCandidates.value.length > 0) {
+      // Explicit empty view filter: preserve billing_candidates list while zeroing metrics
+      const curTariff = energyData.value?.tariff
+      energyData.value = {
+        ...(energyData.value || {}),
+        buckets: [],
+        total_kwh_series: [],
+        total_cost_series: [],
+        devices: [],
+        calibration: { applied: false, mode: 'none', base_kwh: 0, post_as_of_kwh: 0 },
+        tariff: {
+          plan_name: curTariff?.plan_name || '默认电价',
+          mode: curTariff?.mode || 'flat',
+          currency_symbol: curTariff?.currency_symbol || '¥',
+          total_kwh: 0,
+          total_cost: 0,
+          base_cost: 0,
+          tier_surcharge: 0,
+          tier_level: 1,
+          tou_breakdown: [],
+        },
+      }
+      shareData.value = { group_by: shareGroupBy.value, unit: 'kWh', total: 0, items: [] }
+      return
+    }
+
     const q = buildQuery({
       start,
       end,
       granularity: granularity.value,
       home_id: filters.homeId,
       room_id: filters.roomId,
+      device_ids: activeDeviceIdsParam,
     })
     const [eRes, sRes, tRes] = await Promise.all([
-      apiFetch(`/metrics/energy${q}`),
-      apiFetch(
+      apiFetch<any>(`/metrics/energy${q}`),
+      apiFetch<any>(
         `/metrics/share${buildQuery({
           start,
           end,
-          group_by: 'room',
+          group_by: shareGroupBy.value,
           semantic_role: 'power',
           home_id: filters.homeId,
           room_id: filters.roomId,
+          device_ids: activeDeviceIdsParam,
         })}`,
       ),
       apiFetch<{ plans: TariffPlan[] }>('/tariffs'),
@@ -113,6 +241,31 @@ async function loadData(silent = false) {
     energyData.value = eRes
     shareData.value = sRes
     plans.value = tRes.plans
+
+    // Re-check after billing_candidates hydrated (e.g. cold reload with explicit empty view filter)
+    if (hasEmptyViewFilter.value) {
+      const curTariff = eRes?.tariff
+      energyData.value = {
+        ...eRes,
+        buckets: [],
+        total_kwh_series: [],
+        total_cost_series: [],
+        devices: [],
+        calibration: { applied: false, mode: 'none', base_kwh: 0, post_as_of_kwh: 0 },
+        tariff: {
+          plan_name: curTariff?.plan_name || '默认电价',
+          mode: curTariff?.mode || 'flat',
+          currency_symbol: curTariff?.currency_symbol || '¥',
+          total_kwh: 0,
+          total_cost: 0,
+          base_cost: 0,
+          tier_surcharge: 0,
+          tier_level: 1,
+          tou_breakdown: [],
+        },
+      }
+      shareData.value = { group_by: shareGroupBy.value, unit: 'kWh', total: 0, items: [] }
+    }
   } finally {
     if (silent) silentInFlight = false
     else loading.value = false
@@ -187,12 +340,36 @@ async function deletePlan(id: string) {
 }
 
 function downloadBill(fmt: 'csv' | 'json') {
+  if (hasEmptyViewFilter.value) {
+    toast.info('当前未选择任何设备，请先在筛选器中勾选设备')
+    return
+  }
   const { start, end } = filters.timeRange
-  const q = buildQuery({ format: fmt, start, end, home_id: filters.homeId })
+  const activeDeviceIdsParam =
+    viewSelectedDeviceIds.value !== null && effectiveViewDeviceIds.value.length > 0
+      ? effectiveViewDeviceIds.value.join(',')
+      : null
+  const q = buildQuery({
+    format: fmt,
+    start,
+    end,
+    home_id: filters.homeId,
+    room_id: filters.roomId,
+    device_ids: activeDeviceIdsParam,
+  })
   window.open(`/api/v1/exports/tariff-bill${q}`, '_blank')
 }
 
-watch(() => [filters.homeId, filters.roomId, granularity.value], () => loadData(false))
+watch(
+  () => [
+    filters.homeId,
+    filters.roomId,
+    granularity.value,
+    shareGroupBy.value,
+    viewSelectedDeviceIds.value === null ? '__billing__' : viewSelectedDeviceIds.value.join(','),
+  ],
+  () => loadData(false),
+)
 watch(() => [filters.timeRange.start, filters.timeRange.end], () => loadData(filters.lastRefreshSource === 'auto'))
 onMounted(() => loadData(false))
 </script>
@@ -237,58 +414,147 @@ onMounted(() => loadData(false))
       </div>
     </div>
 
-    <!-- Billing Device Selector Strip -->
-    <div v-if="energyData?.billing_candidates?.length" class="obs-card p-3.5 space-y-2.5">
+    <!-- Device View Filter & Global Billing Selector Strip -->
+    <div v-if="billingCandidates.length" class="obs-card p-3.5 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-2">
-          <span class="font-semibold">参与电费核算的设备</span>
-          <span class="rounded bg-brand/10 px-1.5 py-0.5 font-mono text-[11px] text-brand tabular-nums">
-            已选 {{ energyData.billing_candidates.filter((c: any) => c.billing_enabled).length }} /
-            {{ energyData.billing_candidates.length }} 台
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors"
+              :class="selectorTab === 'view' ? 'bg-brand text-white font-medium' : 'text-slate-500'"
+              @click="selectorTab = 'view'"
+            >
+              <Filter class="h-3 w-3" />
+              本页设备筛选
+            </button>
+            <button
+              type="button"
+              class="rounded-md px-2 py-0.5 transition-colors"
+              :class="selectorTab === 'billing' ? 'bg-brand text-white font-medium' : 'text-slate-500'"
+              @click="selectorTab = 'billing'"
+            >
+              全局计费设备配置
+            </button>
+          </div>
+
+          <span
+            class="rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
+            :class="
+              selectorTab === 'view' && hasEmptyViewFilter
+                ? 'bg-amber-500/15 text-amber-500'
+                : 'bg-brand/10 text-brand'
+            "
+          >
+            <template v-if="selectorTab === 'view'">
+              已纳入 {{ effectiveViewDeviceIds.length }} / {{ billingCandidates.length }} 台
+            </template>
+            <template v-else>
+              计费 {{ billingCandidates.filter((c: any) => c.billing_enabled).length }} /
+              {{ billingCandidates.length }} 台
+            </template>
           </span>
-          <span class="hidden md:inline text-[11px] text-slate-400">
-            点击切换，可取消勾选串联总插座以避免与分插座重复计费（不影响实时功率曲线）
+
+          <span
+            v-if="isViewFilterActive"
+            class="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-500 font-medium"
+          >
+            仅当前页临时筛选（不影响全局计费）
+          </span>
+          <span v-else class="hidden md:inline text-[11px] text-slate-400">
+            <template v-if="selectorTab === 'view'">
+              自由勾选仅在本页分析的设备（默认跟随全局计费设备），不改动全局电费配置
+            </template>
+            <template v-else>
+              点击切换全局计费开关，可取消勾选串联总插座以避免与分插座重复计费
+            </template>
           </span>
         </div>
-        <div class="flex items-center gap-1.5">
-          <button class="obs-btn !py-1 !text-[11px]" @click="setAllBillingDevices(true)">全选</button>
-          <button class="obs-btn !py-1 !text-[11px]" @click="setAllBillingDevices(false)">全不选</button>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <template v-if="selectorTab === 'view'">
+            <button class="obs-btn !py-1 !text-[11px]" @click="selectAllViewDevices">全选</button>
+            <button class="obs-btn !py-1 !text-[11px]" @click="clearViewDevices">全不选</button>
+            <button
+              v-if="isViewFilterActive"
+              class="obs-btn !py-1 !text-[11px] text-sky-500"
+              @click="resetViewFilterToBilling"
+            >
+              <RotateCcw class="h-3 w-3" />
+              恢复跟随计费设备
+            </button>
+          </template>
+          <template v-else>
+            <button class="obs-btn !py-1 !text-[11px]" @click="setAllBillingDevices(true)">全选计费</button>
+            <button class="obs-btn !py-1 !text-[11px]" @click="setAllBillingDevices(false)">全不选</button>
+          </template>
         </div>
       </div>
 
-      <div class="flex flex-wrap gap-2">
+      <div v-if="billingCandidates.length > 8" class="relative max-w-xs">
+        <Search class="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+        <input
+          v-model="deviceSearch"
+          type="text"
+          placeholder="搜索设备名或房间..."
+          class="obs-input !pl-8 !py-1 !text-xs"
+        />
+      </div>
+
+      <div v-if="filteredCandidates.length" class="flex flex-wrap gap-2">
         <button
-          v-for="cand in energyData.billing_candidates"
+          v-for="cand in filteredCandidates"
           :key="cand.device_id"
-          :disabled="togglingDeviceId === cand.device_id"
+          :disabled="selectorTab === 'billing' && togglingDeviceId === cand.device_id"
           class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition-all"
           :class="
-            cand.billing_enabled
+            (selectorTab === 'view' ? effectiveViewDeviceIds.includes(cand.device_id) : cand.billing_enabled)
               ? 'border-brand/60 bg-brand/10 text-[var(--text-primary)] font-medium'
               : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 text-slate-400 opacity-75 hover:opacity-100'
           "
-          @click="toggleBillingDevice(cand.device_id, cand.billing_enabled)"
+          @click="
+            selectorTab === 'view'
+              ? toggleViewDevice(cand.device_id)
+              : toggleBillingDevice(cand.device_id, cand.billing_enabled)
+          "
         >
           <span
             class="flex h-3.5 w-3.5 items-center justify-center rounded border text-[10px]"
             :class="
-              cand.billing_enabled
+              (selectorTab === 'view' ? effectiveViewDeviceIds.includes(cand.device_id) : cand.billing_enabled)
                 ? 'border-brand bg-brand text-white'
                 : 'border-slate-400/60 bg-transparent'
             "
           >
-            <Check v-if="cand.billing_enabled" class="h-2.5 w-2.5" />
+            <Check
+              v-if="selectorTab === 'view' ? effectiveViewDeviceIds.includes(cand.device_id) : cand.billing_enabled"
+              class="h-2.5 w-2.5"
+            />
           </span>
           <span>{{ cand.device_name }}</span>
           <span class="text-[10px] text-slate-400">{{ cand.room_name }}</span>
           <span
+            v-if="selectorTab === 'view' && cand.billing_enabled"
+            class="rounded bg-emerald-500/10 px-1 py-0.5 text-[10px] text-emerald-500"
+          >
+            计费
+          </span>
+          <span
             v-if="cand.live_power_w != null"
             class="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums"
-            :class="cand.billing_enabled ? 'text-brand' : 'text-slate-400'"
+            :class="
+              (selectorTab === 'view' ? effectiveViewDeviceIds.includes(cand.device_id) : cand.billing_enabled)
+                ? 'text-brand'
+                : 'text-slate-400'
+            "
           >
             {{ cand.live_power_w.toFixed(1) }} W
           </span>
         </button>
+      </div>
+
+      <div v-else class="py-2 text-center text-[11px] text-slate-400">
+        无匹配搜索条件的设备
       </div>
     </div>
 
@@ -374,7 +640,29 @@ onMounted(() => loadData(false))
       </div>
 
       <div class="obs-card p-4 flex flex-col">
-        <h2 class="mb-3 text-xs font-semibold">按房间用电占比</h2>
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h2 class="text-xs font-semibold">
+            {{ shareGroupBy === 'room' ? '按房间用电占比' : '按设备用电占比' }}
+          </h2>
+          <div class="flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+            <button
+              type="button"
+              class="rounded px-2 py-0.5"
+              :class="shareGroupBy === 'room' ? 'bg-brand text-white' : 'text-slate-500'"
+              @click="shareGroupBy = 'room'"
+            >
+              按房间
+            </button>
+            <button
+              type="button"
+              class="rounded px-2 py-0.5"
+              :class="shareGroupBy === 'device' ? 'bg-brand text-white' : 'text-slate-500'"
+              @click="shareGroupBy = 'device'"
+            >
+              按设备
+            </button>
+          </div>
+        </div>
         <div class="h-80">
           <ShareDonutChart
             :items="shareData?.items || []"
@@ -390,7 +678,13 @@ onMounted(() => loadData(false))
     <div class="obs-card overflow-hidden">
       <div class="border-b border-[var(--border-subtle)] px-4 py-3 flex items-center justify-between">
         <h2 class="text-xs font-semibold">各设备能耗与电费分摊明细</h2>
-        <span class="text-[11px] text-slate-400">仅汇总上方已勾选“计入电费”的设备，避免串联总插座与分插座重复计费</span>
+        <span class="text-[11px] text-slate-400">
+          {{
+            isViewFilterActive
+              ? '当前仅汇总上方「本页设备筛选」中已勾选的设备'
+              : '仅汇总已勾选「计入电费」的设备，避免串联总插座与分插座重复计费'
+          }}
+        </span>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">

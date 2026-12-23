@@ -1343,8 +1343,10 @@ async def query_heatmap(
     end: datetime,
     semantic_role: str = "power",
     metric_id: int | None = None,
+    metric_ids: list[int] | None = None,
     home_id: uuid.UUID | None = None,
     room_id: uuid.UUID | None = None,
+    device_ids: list[uuid.UUID] | None = None,
     tz_name: str = "Asia/Shanghai",
     agg: str = "auto",
     dimension: str = "date_hour",
@@ -1352,31 +1354,48 @@ async def query_heatmap(
     tz = _safe_tz(tz_name)
     dim = "weekday_hour" if (dimension or "").lower() == "weekday_hour" else "date_hour"
 
-    if metric_id:
-        unit = ""
-        m = await db.scalar(
-            select(DeviceMetric)
-            .join(MiDevice, DeviceMetric.device_id == MiDevice.id)
-            .join(MiAccount, MiDevice.account_id == MiAccount.id)
-            .outerjoin(MiHome, MiDevice.home_id == MiHome.id)
-            .where(
-                DeviceMetric.id == metric_id,
-                MiAccount.enabled.is_(True),
-                MiAccount.calibration_only.is_(False),
-                MiDevice.enabled.is_(True),
-                or_(MiHome.id.is_(None), MiHome.enabled.is_(True)),
+    explicit_mids: list[int] = []
+    if metric_ids:
+        explicit_mids.extend(metric_ids)
+    if metric_id and metric_id not in explicit_mids:
+        explicit_mids.append(metric_id)
+
+    matched_device_ids: list[str] = []
+    if explicit_mids:
+        matched_rows = (
+            await db.scalars(
+                select(DeviceMetric)
+                .join(MiDevice, DeviceMetric.device_id == MiDevice.id)
+                .join(MiAccount, MiDevice.account_id == MiAccount.id)
+                .outerjoin(MiHome, MiDevice.home_id == MiHome.id)
+                .where(
+                    DeviceMetric.id.in_(explicit_mids),
+                    MiAccount.enabled.is_(True),
+                    MiAccount.calibration_only.is_(False),
+                    MiDevice.enabled.is_(True),
+                    or_(MiHome.id.is_(None), MiHome.enabled.is_(True)),
+                )
             )
-        )
-        mids = [metric_id] if m else []
-        if m:
-            unit = m.unit or ""
-        default_agg = "avg"
+        ).all()
+        mids = [m.id for m in matched_rows]
+        matched_device_ids = sorted({str(m.device_id) for m in matched_rows})
+        unit = next((m.unit for m in matched_rows if m.unit), "")
+        all_power = bool(matched_rows) and all(m.semantic_role == "power" for m in matched_rows)
+        default_agg = "sum" if (all_power and len(matched_rows) > 1) else "avg"
     else:
         scoped = await resolve_scoped_metrics(
-            db, semantic_role=semantic_role, home_id=home_id, room_id=room_id, only_stats_enabled=True
+            db,
+            semantic_role=semantic_role,
+            home_id=home_id,
+            room_id=room_id,
+            device_ids=device_ids,
+            only_stats_enabled=not bool(device_ids),
         )
         mids = [m.id for m, _, _, _ in scoped]
-        unit = scoped[0][0].unit if scoped else ("W" if semantic_role == "power" else "")
+        matched_device_ids = sorted({str(d.id) for _, d, _, _ in scoped})
+        unit = next((m.unit for m, _, _, _ in scoped if m.unit), None) or (
+            "W" if semantic_role == "power" else ""
+        )
         default_agg = "sum" if semantic_role == "power" else "avg"
 
     agg_mode = default_agg if (agg or "auto").lower() == "auto" else (agg or "avg").lower()
@@ -1395,6 +1414,8 @@ async def query_heatmap(
             "min": 0,
             "max": 0,
             "unit": unit,
+            "metric_count": 0,
+            "device_ids": [],
         }
 
     sql = text(
@@ -1444,6 +1465,8 @@ async def query_heatmap(
             "min": min(flat_vals) if flat_vals else 0,
             "max": max(flat_vals) if flat_vals else 0,
             "unit": unit,
+            "metric_count": len(mids),
+            "device_ids": matched_device_ids,
         }
 
     cell_map: dict[tuple[str, int], list[float]] = defaultdict(list)
@@ -1476,6 +1499,8 @@ async def query_heatmap(
         "min": min(flat_vals) if flat_vals else 0,
         "max": max(flat_vals) if flat_vals else 0,
         "unit": unit,
+        "metric_count": len(mids),
+        "device_ids": matched_device_ids,
     }
 
 
