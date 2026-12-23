@@ -36,6 +36,7 @@ import {
 } from '@/stores/filters'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useDashboardStore } from '@/stores/dashboards'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useToastStore } from '@/stores/toast'
 import CommandPalette from '@/components/common/CommandPalette.vue'
 import DeviceDrawer from '@/components/devices/DeviceDrawer.vue'
@@ -47,6 +48,7 @@ const auth = useAuthStore()
 const filters = useFilterStore()
 const realtime = useRealtimeStore()
 const dashboards = useDashboardStore()
+const preferences = usePreferencesStore()
 const toast = useToastStore()
 
 const showCustomTime = ref(false)
@@ -209,6 +211,7 @@ onMounted(async () => {
   await Promise.all([
     realtime.fetchInventory().catch(() => {}),
     realtime.fetchSystemStatus().catch(() => {}),
+    preferences.fetchFromServer().catch(() => {}),
   ])
   lastStatusPollAt = Date.now()
   clockTimer = window.setInterval(() => {

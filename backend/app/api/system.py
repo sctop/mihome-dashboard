@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,6 +19,37 @@ from app.services.rollup_service import (
 )
 
 router = APIRouter(prefix="/system", tags=["system"], dependencies=[Depends(require_auth)])
+
+UI_PREFERENCES_KEY = "ui_preferences"
+MAX_PREFERENCES_BYTES = 131072  # 128 KB safety cap
+
+
+class PreferencesPatchRequest(BaseModel):
+    preferences: dict[str, Any] = Field(default_factory=dict)
+
+
+def merge_ui_preferences(
+    current: dict[str, Any] | None,
+    patch: dict[str, Any],
+) -> dict[str, Any]:
+    """Merge UI preferences at section -> field depth.
+
+    Top-level keys (e.g. 'energy', 'analytics', 'timeline') merge their field keys
+    without overwriting sibling fields, while each field value itself is replaced
+    atomically so dict fields (like heatmap_devices_by_role) can cleanly delete keys.
+    """
+    merged: dict[str, Any] = dict(current) if isinstance(current, dict) else {}
+    for section, val in patch.items():
+        if not isinstance(section, str) or not section:
+            continue
+        if isinstance(val, dict) and isinstance(merged.get(section), dict):
+            next_sec = dict(merged[section])
+            for field_k, field_v in val.items():
+                next_sec[field_k] = field_v
+            merged[section] = next_sec
+        else:
+            merged[section] = val
+    return merged
 
 
 class RetentionPolicyRequest(BaseModel):
@@ -288,3 +320,37 @@ async def update_retention_policy(
         db.add(AppSetting(key="retention_policy", value_json=payload))
     await db.commit()
     return {"ok": True, "retention": payload}
+
+
+@router.get("/preferences")
+async def get_ui_preferences(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    row = await db.get(AppSetting, UI_PREFERENCES_KEY)
+    return {
+        "preferences": row.value_json if (row and isinstance(row.value_json, dict)) else {},
+        "updated_at": row.updated_at.isoformat() if row else None,
+    }
+
+
+@router.patch("/preferences")
+async def patch_ui_preferences(
+    body: PreferencesPatchRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    row = await db.get(AppSetting, UI_PREFERENCES_KEY)
+    merged = merge_ui_preferences(row.value_json if row else {}, body.preferences)
+    encoded = json.dumps(merged, ensure_ascii=False).encode("utf-8")
+    if len(encoded) > MAX_PREFERENCES_BYTES:
+        raise HTTPException(status_code=400, detail="Preferences payload exceeds maximum allowed size")
+
+    if row:
+        row.value_json = merged
+    else:
+        row = AppSetting(key=UI_PREFERENCES_KEY, value_json=merged)
+        db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "ok": True,
+        "preferences": row.value_json,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }

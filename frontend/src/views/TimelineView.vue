@@ -11,20 +11,11 @@ import {
 } from 'lucide-vue-next'
 import { apiFetch, buildQuery } from '@/api/client'
 import { useFilterStore } from '@/stores/filters'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useUiStore } from '@/stores/ui'
 import StateTimelineChart, { type TimelineTrack } from '@/components/charts/StateTimelineChart.vue'
 import DeviceMetricTreePicker from '@/components/common/DeviceMetricTreePicker.vue'
-
-const TIMELINE_FILTER_STORAGE_KEY = 'mihome_timeline_filter_v1'
-
-interface StoredTimelineFilter {
-  mode?: 'devices' | 'metrics'
-  deviceIds?: string[] | null
-  metricIds?: number[]
-  onlyActiveOrChanged?: boolean
-  powerThresholdW?: string
-}
 
 interface TimelineCandidate {
   deviceId: string
@@ -36,44 +27,36 @@ interface TimelineCandidate {
   hasPowerMetric: boolean
 }
 
-function loadStoredFilter(): StoredTimelineFilter {
-  try {
-    if (typeof localStorage === 'undefined') return {}
-    const raw = localStorage.getItem(TIMELINE_FILTER_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-function saveStoredFilter(data: StoredTimelineFilter) {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(TIMELINE_FILTER_STORAGE_KEY, JSON.stringify(data))
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
 const filters = useFilterStore()
+const prefs = usePreferencesStore()
 const realtime = useRealtimeStore()
 const ui = useUiStore()
 
-const stored = loadStoredFilter()
-const filterMode = ref<'devices' | 'metrics'>(stored.mode === 'metrics' ? 'metrics' : 'devices')
-const customDeviceIds = ref<string[] | null>(
-  Array.isArray(stored.deviceIds) ? stored.deviceIds.map(String) : null,
-)
-const selectedMetricIds = ref<number[]>(
-  Array.isArray(stored.metricIds) ? stored.metricIds.map(Number).filter(Number.isFinite) : [],
-)
-const onlyActiveOrChanged = ref<boolean>(Boolean(stored.onlyActiveOrChanged))
-const powerThresholdInput = ref<string>(stored.powerThresholdW || '')
+const filterMode = computed<'devices' | 'metrics'>({
+  get: () => prefs.timeline.filter_mode,
+  set: (v) => prefs.patch('timeline', { filter_mode: v }),
+})
+const customDeviceIds = computed<string[] | null>({
+  get: () => prefs.timeline.device_ids,
+  set: (v) => prefs.patch('timeline', { device_ids: v }),
+})
+const selectedMetricIds = computed<number[]>({
+  get: () => prefs.timeline.metric_ids,
+  set: (v) => prefs.patch('timeline', { metric_ids: v }),
+})
+const onlyActiveOrChanged = computed<boolean>({
+  get: () => prefs.timeline.only_active_or_changed,
+  set: (v) => prefs.patch('timeline', { only_active_or_changed: v }),
+})
+const powerThresholdInput = computed<string>({
+  get: () => prefs.timeline.power_threshold_w,
+  set: (v) => prefs.patch('timeline', { power_threshold_w: v }),
+})
+const filterOpen = computed<boolean>({
+  get: () => prefs.timeline.filter_open,
+  set: (v) => prefs.patch('timeline', { filter_open: v }),
+})
 
-const filterOpen = ref(true)
 const deviceSearch = ref('')
 const loading = ref(false)
 const timelineData = ref<{ start: string; end: string; tracks: TimelineTrack[] } | null>(null)
@@ -85,16 +68,6 @@ const parsedPowerThreshold = computed<number | null>(() => {
   const n = Number(raw)
   return Number.isFinite(n) && n > 0 ? n : null
 })
-
-function persistFilter() {
-  saveStoredFilter({
-    mode: filterMode.value,
-    deviceIds: customDeviceIds.value,
-    metricIds: selectedMetricIds.value,
-    onlyActiveOrChanged: onlyActiveOrChanged.value,
-    powerThresholdW: powerThresholdInput.value,
-  })
-}
 
 const scopedDevices = computed(() =>
   realtime.devices.filter((d) => {
@@ -192,33 +165,29 @@ function toggleDevice(deviceId: string) {
   if (cur.has(deviceId)) cur.delete(deviceId)
   else cur.add(deviceId)
   customDeviceIds.value = Array.from(cur)
-  persistFilter()
 }
 
 function selectAllDevices() {
   customDeviceIds.value = timelineCandidates.value.map((c) => c.deviceId)
-  persistFilter()
 }
 
 function selectOnlineDevices() {
   customDeviceIds.value = timelineCandidates.value.filter((c) => c.isOnline).map((c) => c.deviceId)
-  persistFilter()
 }
 
 function clearDevices() {
   customDeviceIds.value = []
-  persistFilter()
 }
 
 function resetFilterDefault() {
-  filterMode.value = 'devices'
-  customDeviceIds.value = null
-  selectedMetricIds.value = []
-  persistFilter()
+  prefs.patch('timeline', {
+    filter_mode: 'devices',
+    device_ids: null,
+    metric_ids: [],
+  })
 }
 
 function switchFilterMode(mode: 'devices' | 'metrics') {
-  filterMode.value = mode
   if (mode === 'metrics' && selectedMetricIds.value.length === 0 && effectiveDeviceIds.value.length > 0) {
     // Seed metric selection from currently selected devices so switching modes is seamless
     const devSet = new Set(effectiveDeviceIds.value)
@@ -231,14 +200,14 @@ function switchFilterMode(mode: 'devices' | 'metrics') {
         }
       }
     }
-    selectedMetricIds.value = seeded
+    prefs.patch('timeline', { filter_mode: mode, metric_ids: seeded })
+    return
   }
-  persistFilter()
+  prefs.patch('timeline', { filter_mode: mode })
 }
 
 function onUpdateMetricIds(vals: Array<number | string>) {
   selectedMetricIds.value = vals.map(Number).filter(Number.isFinite)
-  persistFilter()
 }
 
 function handleSelectTrack(track: TimelineTrack) {
@@ -308,11 +277,6 @@ function fmtDuration(sec: number) {
 }
 
 watch(
-  () => [onlyActiveOrChanged.value, powerThresholdInput.value],
-  () => persistFilter(),
-)
-
-watch(
   () => [
     filters.homeId,
     filters.roomId,
@@ -330,7 +294,10 @@ watch(
   () => loadTimeline(filters.lastRefreshSource === 'auto'),
 )
 
-onMounted(() => loadTimeline(false))
+onMounted(() => {
+  prefs.ensureLoaded()
+  void loadTimeline(false)
+})
 </script>
 
 <template>
@@ -372,6 +339,22 @@ onMounted(() => loadTimeline(false))
         >
           <Filter class="h-3.5 w-3.5" />
           设备筛选
+          <span
+            class="rounded px-1 py-0.5 font-mono text-[10px] tabular-nums"
+            :class="
+              hasEmptyExplicitSelection
+                ? 'bg-amber-500/15 text-amber-500'
+                : isCustomized
+                  ? 'bg-sky-500/15 text-sky-500'
+                  : 'bg-brand/10 text-brand'
+            "
+          >
+            {{
+              filterMode === 'devices'
+                ? `${effectiveDeviceIds.length}/${timelineCandidates.length}`
+                : `${effectiveMetricIds.length}项`
+            }}
+          </span>
         </button>
 
         <button class="obs-btn !py-1" @click="chartRef?.exportPng('state-timeline.png')">

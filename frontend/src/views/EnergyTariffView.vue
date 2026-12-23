@@ -15,6 +15,7 @@ import {
 } from 'lucide-vue-next'
 import { apiFetch, buildQuery } from '@/api/client'
 import { useFilterStore } from '@/stores/filters'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useToastStore } from '@/stores/toast'
 import EnergyBarChart from '@/components/charts/EnergyBarChart.vue'
@@ -22,62 +23,35 @@ import ShareDonutChart from '@/components/charts/ShareDonutChart.vue'
 import EnergyCalibrationModal from '@/components/energy/EnergyCalibrationModal.vue'
 import type { TariffPlan } from '@/types/api'
 
-const ENERGY_VIEW_FILTER_KEY = 'mihome_energy_view_device_ids_v1'
-const ENERGY_FILTER_OPEN_KEY = 'mihome_energy_filter_open_v1'
-
-function loadStoredFilterOpen(): boolean {
-  try {
-    if (typeof localStorage === 'undefined') return true
-    const raw = localStorage.getItem(ENERGY_FILTER_OPEN_KEY)
-    if (raw === null) return true
-    return raw === '1'
-  } catch {
-    return true
-  }
-}
-
-function loadStoredViewDeviceIds(): string[] | null {
-  try {
-    if (typeof localStorage === 'undefined') return null
-    const raw = localStorage.getItem(ENERGY_VIEW_FILTER_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.map(String) : null
-  } catch {
-    return null
-  }
-}
-
-function saveStoredViewDeviceIds(ids: string[] | null) {
-  try {
-    if (typeof localStorage === 'undefined') return
-    if (ids === null) localStorage.removeItem(ENERGY_VIEW_FILTER_KEY)
-    else localStorage.setItem(ENERGY_VIEW_FILTER_KEY, JSON.stringify(ids))
-  } catch {
-    // ignore storage errors
-  }
-}
-
 const filters = useFilterStore()
+const prefs = usePreferencesStore()
 const realtime = useRealtimeStore()
 const toast = useToastStore()
 
-const granularity = ref<'auto' | 'hour' | 'day' | 'month'>('auto')
-const shareGroupBy = ref<'room' | 'device'>('room')
-const selectorTab = ref<'view' | 'billing'>('view')
-const filterOpen = ref<boolean>(loadStoredFilterOpen())
+const granularity = computed<'auto' | 'hour' | 'day' | 'month'>({
+  get: () => prefs.energy.granularity,
+  set: (v) => prefs.patch('energy', { granularity: v }),
+})
+const shareGroupBy = computed<'room' | 'device'>({
+  get: () => prefs.energy.share_group_by,
+  set: (v) => prefs.patch('energy', { share_group_by: v }),
+})
+const selectorTab = computed<'view' | 'billing'>({
+  get: () => prefs.energy.selector_tab,
+  set: (v) => prefs.patch('energy', { selector_tab: v }),
+})
+const filterOpen = computed<boolean>({
+  get: () => prefs.energy.filter_open,
+  set: (v) => prefs.patch('energy', { filter_open: v }),
+})
+const viewSelectedDeviceIds = computed<string[] | null>({
+  get: () => prefs.energy.view_device_ids,
+  set: (v) => prefs.patch('energy', { view_device_ids: v }),
+})
 const deviceSearch = ref('')
-const viewSelectedDeviceIds = ref<string[] | null>(loadStoredViewDeviceIds())
 
 function toggleFilterOpen() {
   filterOpen.value = !filterOpen.value
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(ENERGY_FILTER_OPEN_KEY, filterOpen.value ? '1' : '0')
-    }
-  } catch {
-    // ignore storage errors
-  }
 }
 
 const loading = ref(false)
@@ -122,7 +96,6 @@ const hasEmptyViewFilter = computed(
 
 function setViewDeviceIds(ids: string[] | null) {
   viewSelectedDeviceIds.value = ids
-  saveStoredViewDeviceIds(ids)
 }
 
 function toggleViewDevice(deviceId: string) {
@@ -395,7 +368,10 @@ watch(
   () => loadData(false),
 )
 watch(() => [filters.timeRange.start, filters.timeRange.end], () => loadData(filters.lastRefreshSource === 'auto'))
-onMounted(() => loadData(false))
+onMounted(() => {
+  prefs.ensureLoaded()
+  void loadData(false)
+})
 </script>
 
 <template>

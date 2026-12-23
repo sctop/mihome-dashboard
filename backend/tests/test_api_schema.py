@@ -51,6 +51,7 @@ def test_fastapi_routes_and_openapi_schema():
         "/api/v1/system/retention",
         "/api/v1/system/collector-config",
         "/api/v1/system/rebuild-energy-rollups",
+        "/api/v1/system/preferences",
     }
     missing = expected - paths
     assert not missing, f"Missing expected API paths: {missing}"

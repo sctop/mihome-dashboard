@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.api.system import merge_ui_preferences
 from app.core.security import (
     create_session_token,
     decode_session_token,
@@ -242,3 +243,27 @@ def test_export_timezone_and_timestamp_formatting():
     assert format_timestamp(dt, tz_sh, "unix_s") == int(dt.timestamp())
     assert format_timestamp(dt, tz_sh, "unix_ms") == int(dt.timestamp()) * 1000
     assert format_bytes_pretty(2048) == "2.0 KB"
+
+
+def test_merge_ui_preferences_section_field_semantics():
+    current = {
+        "energy": {"filter_open": True, "share_group_by": "room", "view_device_ids": ["d1"]},
+        "analytics": {"heatmap_role": "power", "heatmap_devices_by_role": {"power": ["d1"], "temperature": ["t1"]}},
+    }
+    # Updating one field in energy preserves sibling fields and other sections
+    step1 = merge_ui_preferences(current, {"energy": {"share_group_by": "device"}})
+    assert step1["energy"] == {"filter_open": True, "share_group_by": "device", "view_device_ids": ["d1"]}
+    assert step1["analytics"] == current["analytics"]
+
+    # Replacing a nested dict field (e.g. removing 'power' on reset) replaces that field cleanly
+    step2 = merge_ui_preferences(
+        step1,
+        {"analytics": {"heatmap_devices_by_role": {"temperature": ["t1"]}}},
+    )
+    assert step2["analytics"]["heatmap_role"] == "power"
+    assert step2["analytics"]["heatmap_devices_by_role"] == {"temperature": ["t1"]}
+
+    # Setting a nullable field back to None works
+    step3 = merge_ui_preferences(step2, {"energy": {"view_device_ids": None}, "timeline": {"filter_open": False}})
+    assert step3["energy"]["view_device_ids"] is None
+    assert step3["timeline"] == {"filter_open": False}

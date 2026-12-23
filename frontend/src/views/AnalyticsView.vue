@@ -12,12 +12,11 @@ import {
 } from 'lucide-vue-next'
 import { apiFetch, buildQuery } from '@/api/client'
 import { useFilterStore } from '@/stores/filters'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useRealtimeStore } from '@/stores/realtime'
 import LineAreaChart from '@/components/charts/LineAreaChart.vue'
 import HeatmapChart from '@/components/charts/HeatmapChart.vue'
 import type { TimeseriesSeries, VirtualGroup } from '@/types/api'
-
-const HEATMAP_FILTER_STORAGE_KEY = 'mihome_analytics_heatmap_devices_v1'
 
 interface HeatmapCandidate {
   deviceId: string
@@ -32,61 +31,66 @@ interface HeatmapCandidate {
 }
 
 const filters = useFilterStore()
+const prefs = usePreferencesStore()
 const realtime = useRealtimeStore()
 
-// Top multi-series overlay state
-const selectedMetricIds = ref<number[]>([])
-const selectedGroupIds = ref<string[]>([])
+// Top multi-series overlay state (synced to server via preferences store)
+const seededMetricIds = ref<number[]>([])
 const metricSearch = ref('')
-const userTouchedOverlay = ref(false)
 const groups = ref<VirtualGroup[]>([])
-const dualAxis = ref(true)
-const granularity = ref('auto')
-const compareEnabled = ref(false)
-const compareOffsetHours = ref(24)
+
+const selectedMetricIds = computed<number[]>(() =>
+  prefs.analytics.selected_metric_ids !== null
+    ? prefs.analytics.selected_metric_ids
+    : seededMetricIds.value,
+)
+const selectedGroupIds = computed<string[]>(() => prefs.analytics.selected_group_ids)
+const dualAxis = computed<boolean>({
+  get: () => prefs.analytics.dual_axis,
+  set: (v) => prefs.patch('analytics', { dual_axis: v }),
+})
+const granularity = computed<string>({
+  get: () => prefs.analytics.granularity,
+  set: (v) => prefs.patch('analytics', { granularity: v }),
+})
+const compareEnabled = computed<boolean>({
+  get: () => prefs.analytics.compare_enabled,
+  set: (v) => prefs.patch('analytics', { compare_enabled: v }),
+})
+const compareOffsetHours = computed<number>({
+  get: () => prefs.analytics.compare_offset_hours,
+  set: (v) => prefs.patch('analytics', { compare_offset_hours: v }),
+})
 
 const chartLoading = ref(false)
 const series = ref<TimeseriesSeries[]>([])
 const lineChartRef = ref<any>(null)
 
-// Heatmap state & per-role device filter
-const heatmapRole = ref('power')
-const heatmapDimension = ref<'date_hour' | 'weekday_hour'>('date_hour')
-const heatmapAgg = ref<'auto' | 'sum' | 'avg' | 'max'>('auto')
-const heatmapFilterOpen = ref(true)
+// Heatmap state & per-role device filter (synced to server via preferences store)
+const heatmapRole = computed<string>({
+  get: () => prefs.analytics.heatmap_role,
+  set: (v) => prefs.patch('analytics', { heatmap_role: v }),
+})
+const heatmapDimension = computed<'date_hour' | 'weekday_hour'>({
+  get: () => prefs.analytics.heatmap_dimension,
+  set: (v) => prefs.patch('analytics', { heatmap_dimension: v }),
+})
+const heatmapAgg = computed<'auto' | 'sum' | 'avg' | 'max'>({
+  get: () => prefs.analytics.heatmap_agg,
+  set: (v) => prefs.patch('analytics', { heatmap_agg: v }),
+})
+const heatmapFilterOpen = computed<boolean>({
+  get: () => prefs.analytics.heatmap_filter_open,
+  set: (v) => prefs.patch('analytics', { heatmap_filter_open: v }),
+})
+const heatmapCustomByRole = computed<Record<string, string[]>>(
+  () => prefs.analytics.heatmap_devices_by_role,
+)
+
 const heatmapDeviceSearch = ref('')
 const heatmapLoading = ref(false)
 const heatmapData = ref<any>(null)
 const heatmapChartRef = ref<any>(null)
-
-function loadStoredHeatmapFilters(): Record<string, string[]> {
-  try {
-    if (typeof localStorage === 'undefined') return {}
-    const raw = localStorage.getItem(HEATMAP_FILTER_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return {}
-    const out: Record<string, string[]> = {}
-    for (const [k, v] of Object.entries(parsed)) {
-      if (Array.isArray(v)) out[k] = v.map(String)
-    }
-    return out
-  } catch {
-    return {}
-  }
-}
-
-function saveStoredHeatmapFilters(map: Record<string, string[]>) {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(HEATMAP_FILTER_STORAGE_KEY, JSON.stringify(map))
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
-const heatmapCustomByRole = ref<Record<string, string[]>>(loadStoredHeatmapFilters())
 
 const scopedDevices = computed(() =>
   realtime.devices.filter((d) => {
@@ -212,8 +216,7 @@ const effectiveHeatmapDeviceIds = computed<string[]>(() => {
 
 function setHeatmapCustomIds(ids: string[]) {
   const next = { ...heatmapCustomByRole.value, [heatmapRole.value]: ids }
-  heatmapCustomByRole.value = next
-  saveStoredHeatmapFilters(next)
+  prefs.patch('analytics', { heatmap_devices_by_role: next })
 }
 
 function toggleHeatmapDevice(deviceId: string) {
@@ -239,33 +242,36 @@ function selectBillingHeatmapDevices() {
 function resetHeatmapDevicesDefault() {
   const next = { ...heatmapCustomByRole.value }
   delete next[heatmapRole.value]
-  heatmapCustomByRole.value = next
-  saveStoredHeatmapFilters(next)
+  prefs.patch('analytics', { heatmap_devices_by_role: next })
 }
 
 function toggleMetric(id: number) {
-  userTouchedOverlay.value = true
-  const idx = selectedMetricIds.value.indexOf(id)
-  if (idx >= 0) selectedMetricIds.value.splice(idx, 1)
-  else selectedMetricIds.value.push(id)
+  const next = [...selectedMetricIds.value]
+  const idx = next.indexOf(id)
+  if (idx >= 0) next.splice(idx, 1)
+  else next.push(id)
+  prefs.patch('analytics', { selected_metric_ids: next })
 }
 
 function toggleGroup(id: string) {
-  userTouchedOverlay.value = true
-  const idx = selectedGroupIds.value.indexOf(id)
-  if (idx >= 0) selectedGroupIds.value.splice(idx, 1)
-  else selectedGroupIds.value.push(id)
+  const next = [...selectedGroupIds.value]
+  const idx = next.indexOf(id)
+  if (idx >= 0) next.splice(idx, 1)
+  else next.push(id)
+  prefs.patch('analytics', {
+    selected_metric_ids: [...selectedMetricIds.value],
+    selected_group_ids: next,
+  })
 }
 
 function clearOverlaySelection() {
-  userTouchedOverlay.value = true
-  selectedMetricIds.value = []
-  selectedGroupIds.value = []
+  seededMetricIds.value = []
+  prefs.patch('analytics', { selected_metric_ids: [], selected_group_ids: [] })
 }
 
 function seedDefaultOverlayMetrics() {
-  if (userTouchedOverlay.value) return
-  if (selectedMetricIds.value.length > 0 || selectedGroupIds.value.length > 0) return
+  if (prefs.analytics.selected_metric_ids !== null) return
+  if (selectedGroupIds.value.length > 0 || seededMetricIds.value.length > 0) return
   const all = numericMetrics.value
   if (!all.length) return
   const p = all.find((m) => m.role === 'power')
@@ -274,7 +280,7 @@ function seedDefaultOverlayMetrics() {
   if (p) picked.push(p.id)
   if (t && t.id !== p?.id) picked.push(t.id)
   if (!picked.length && all[0]) picked.push(all[0].id)
-  selectedMetricIds.value = picked
+  seededMetricIds.value = picked
 }
 
 let overlaySilentInFlight = false
@@ -364,8 +370,8 @@ async function runHeatmapQuery(silent = false) {
 
 watch(
   () => [
-    selectedMetricIds.value,
-    selectedGroupIds.value,
+    selectedMetricIds.value.join(','),
+    selectedGroupIds.value.join(','),
     granularity.value,
     compareEnabled.value,
     compareOffsetHours.value,
@@ -373,7 +379,6 @@ watch(
     filters.roomId,
   ],
   () => runOverlayQuery(false),
-  { deep: true },
 )
 
 watch(
@@ -407,6 +412,7 @@ watch(
 )
 
 onMounted(async () => {
+  prefs.ensureLoaded()
   try {
     const res = await apiFetch<{ groups: VirtualGroup[] }>('/groups')
     groups.value = res.groups
@@ -627,6 +633,18 @@ onMounted(async () => {
           >
             <Filter class="h-3.5 w-3.5" />
             设备筛选
+            <span
+              class="rounded px-1 py-0.5 font-mono text-[10px] tabular-nums"
+              :class="
+                effectiveHeatmapDeviceIds.length === 0
+                  ? 'bg-amber-500/15 text-amber-500'
+                  : isHeatmapCustomized
+                    ? 'bg-sky-500/15 text-sky-500'
+                    : 'bg-brand/10 text-brand'
+              "
+            >
+              {{ effectiveHeatmapDeviceIds.length }}/{{ heatmapCandidates.length }}
+            </span>
           </button>
 
           <button
