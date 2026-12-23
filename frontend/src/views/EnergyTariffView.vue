@@ -23,6 +23,18 @@ import EnergyCalibrationModal from '@/components/energy/EnergyCalibrationModal.v
 import type { TariffPlan } from '@/types/api'
 
 const ENERGY_VIEW_FILTER_KEY = 'mihome_energy_view_device_ids_v1'
+const ENERGY_FILTER_OPEN_KEY = 'mihome_energy_filter_open_v1'
+
+function loadStoredFilterOpen(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return true
+    const raw = localStorage.getItem(ENERGY_FILTER_OPEN_KEY)
+    if (raw === null) return true
+    return raw === '1'
+  } catch {
+    return true
+  }
+}
 
 function loadStoredViewDeviceIds(): string[] | null {
   try {
@@ -53,8 +65,20 @@ const toast = useToastStore()
 const granularity = ref<'auto' | 'hour' | 'day' | 'month'>('auto')
 const shareGroupBy = ref<'room' | 'device'>('room')
 const selectorTab = ref<'view' | 'billing'>('view')
+const filterOpen = ref<boolean>(loadStoredFilterOpen())
 const deviceSearch = ref('')
 const viewSelectedDeviceIds = ref<string[] | null>(loadStoredViewDeviceIds())
+
+function toggleFilterOpen() {
+  filterOpen.value = !filterOpen.value
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ENERGY_FILTER_OPEN_KEY, filterOpen.value ? '1' : '0')
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const loading = ref(false)
 const energyData = ref<any>(null)
@@ -399,6 +423,28 @@ onMounted(() => loadData(false))
             {{ g === 'auto' ? '自动' : g === 'hour' ? '按小时' : g === 'day' ? '按天' : '按月' }}
           </button>
         </div>
+        <button
+          v-if="billingCandidates.length"
+          type="button"
+          class="obs-btn"
+          :class="filterOpen ? 'border-brand/50 text-brand' : ''"
+          @click="toggleFilterOpen"
+        >
+          <Filter class="h-3.5 w-3.5" />
+          设备筛选
+          <span
+            class="rounded px-1 py-0.5 font-mono text-[10px] tabular-nums"
+            :class="
+              hasEmptyViewFilter
+                ? 'bg-amber-500/15 text-amber-500'
+                : isViewFilterActive
+                  ? 'bg-sky-500/15 text-sky-500'
+                  : 'bg-brand/10 text-brand'
+            "
+          >
+            {{ effectiveViewDeviceIds.length }}/{{ billingCandidates.length }}
+          </span>
+        </button>
         <button class="obs-btn" @click="showCalibrationModal = true">
           <SlidersHorizontal class="h-3.5 w-3.5 text-sky-500" />
           底数与云端校准
@@ -415,7 +461,7 @@ onMounted(() => loadData(false))
     </div>
 
     <!-- Device View Filter & Global Billing Selector Strip -->
-    <div v-if="billingCandidates.length" class="obs-card p-3.5 space-y-2.5">
+    <div v-if="filterOpen && billingCandidates.length" class="obs-card p-3.5 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex flex-wrap items-center gap-2">
           <div class="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
