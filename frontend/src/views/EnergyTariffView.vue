@@ -387,12 +387,12 @@ onMounted(() => {
           自动兼容累计电量读数与实时功率积分估算，按所选时间范围核算分时及阶梯电费
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-xs">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div class="flex w-full sm:w-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-xs">
           <button
             v-for="g in (['auto', 'hour', 'day', 'month'] as const)"
             :key="g"
-            class="rounded-md px-2.5 py-1"
+            class="flex-1 sm:flex-none rounded-md px-2.5 py-1 whitespace-nowrap text-center"
             :class="granularity === g ? 'bg-brand text-white' : 'text-slate-500'"
             @click="granularity = g"
           >
@@ -581,13 +581,13 @@ onMounted(() => {
     </div>
 
     <!-- Tariff KPI Strip -->
-    <div v-if="energyData?.tariff" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      <div class="obs-card p-4">
+    <div v-if="energyData?.tariff" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="obs-card p-3.5 sm:p-4 min-w-0">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs text-slate-400">区间总耗电量</span>
           <span
             v-if="energyData.calibration?.applied"
-            class="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-500 font-medium"
+            class="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-500 font-medium whitespace-nowrap shrink-0"
           >
             {{ energyData.calibration.source === 'micloud_stats' ? '云端校准' : '底数校准' }}
           </span>
@@ -606,7 +606,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="obs-card p-4">
+      <div class="obs-card p-3.5 sm:p-4 min-w-0">
         <div class="text-xs text-slate-400">预估总电费</div>
         <div class="mt-1 font-mono text-2xl font-bold tabular-nums text-amber-500">
           {{ energyData.tariff.currency_symbol }}{{ energyData.tariff.total_cost.toFixed(2) }}
@@ -617,17 +617,17 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="obs-card p-4 col-span-2">
+      <div class="obs-card p-3.5 sm:p-4 sm:col-span-2 min-w-0">
         <div class="text-xs text-slate-400 mb-2">峰平谷分时电价拆解</div>
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div class="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-3 gap-2">
           <div
             v-for="b in energyData.tariff.tou_breakdown"
             :key="b.name"
             class="rounded-lg bg-[var(--bg-elevated)]/70 px-3 py-2 text-xs"
           >
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-2">
               <span class="font-medium">{{ b.label }}</span>
-              <span class="font-mono text-[10px] text-slate-400">{{ b.rate }}/kWh</span>
+              <span class="font-mono text-[10px] text-slate-400 shrink-0">{{ b.rate }}/kWh</span>
             </div>
             <div class="mt-1 font-mono font-semibold tabular-nums">
               {{ b.kwh.toFixed(2) }} kWh · {{ energyData.tariff.currency_symbol }}{{ b.cost.toFixed(2) }}
@@ -639,17 +639,17 @@ onMounted(() => {
 
     <!-- Main Energy Bar + Room Share -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <div class="obs-card p-4 lg:col-span-2 flex flex-col">
-        <div class="mb-3 flex items-center justify-between">
-          <h2 class="text-xs font-semibold">设备用电量堆叠柱图 & 预估电费走势</h2>
+      <div class="obs-card p-3.5 sm:p-4 lg:col-span-2 flex flex-col min-w-0">
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h2 class="text-xs font-semibold truncate">设备用电量堆叠柱图 & 预估电费走势</h2>
           <button
-            class="obs-btn !p-1"
+            class="obs-btn !p-1 shrink-0"
             @click="barChartRef?.exportPng('energy-tariff.png')"
           >
             <Camera class="h-3.5 w-3.5" />
           </button>
         </div>
-        <div class="h-80">
+        <div class="h-72 sm:h-80">
           <EnergyBarChart
             ref="barChartRef"
             :buckets="energyData?.buckets || []"
@@ -661,15 +661,15 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="obs-card p-4 flex flex-col">
+      <div class="obs-card p-3.5 sm:p-4 flex flex-col min-w-0">
         <div class="mb-3 flex items-center justify-between gap-2">
-          <h2 class="text-xs font-semibold">
+          <h2 class="text-xs font-semibold truncate">
             {{ shareGroupBy === 'room' ? '按房间用电占比' : '按设备用电占比' }}
           </h2>
-          <div class="flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+          <div class="flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px] shrink-0">
             <button
               type="button"
-              class="rounded px-2 py-0.5"
+              class="rounded px-2 py-0.5 whitespace-nowrap"
               :class="shareGroupBy === 'room' ? 'bg-brand text-white' : 'text-slate-500'"
               @click="shareGroupBy = 'room'"
             >
@@ -677,7 +677,7 @@ onMounted(() => {
             </button>
             <button
               type="button"
-              class="rounded px-2 py-0.5"
+              class="rounded px-2 py-0.5 whitespace-nowrap"
               :class="shareGroupBy === 'device' ? 'bg-brand text-white' : 'text-slate-500'"
               @click="shareGroupBy = 'device'"
             >
@@ -685,7 +685,7 @@ onMounted(() => {
             </button>
           </div>
         </div>
-        <div class="h-80">
+        <div class="h-72 sm:h-80">
           <ShareDonutChart
             :items="shareData?.items || []"
             unit="kWh"
@@ -696,11 +696,11 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Device Billing Ranking Table -->
+    <!-- Device Billing Ranking Table / Mobile Cards -->
     <div class="obs-card overflow-hidden">
-      <div class="border-b border-[var(--border-subtle)] px-4 py-3 flex items-center justify-between">
+      <div class="border-b border-[var(--border-subtle)] px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
         <h2 class="text-xs font-semibold">各设备能耗与电费分摊明细</h2>
-        <span class="text-[11px] text-slate-400">
+        <span class="text-[11px] text-slate-400 leading-snug">
           {{
             isViewFilterActive
               ? '当前仅汇总上方「本页设备筛选」中已勾选的设备'
@@ -708,15 +708,68 @@ onMounted(() => {
           }}
         </span>
       </div>
-      <div class="overflow-x-auto">
+
+      <!-- Mobile Card List (< sm) -->
+      <div class="sm:hidden divide-y divide-[var(--border-subtle)]">
+        <div
+          v-for="d in energyData?.devices || []"
+          :key="d.device_id"
+          class="p-3.5 space-y-2 text-xs"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-semibold text-[var(--text-primary)]">{{ d.device_name }}</span>
+                <span
+                  v-if="d.calc_source"
+                  class="rounded px-1.5 py-0.5 text-[10px] font-normal whitespace-nowrap"
+                  :class="
+                    d.calc_source === 'power_integral'
+                      ? 'bg-sky-500/10 text-sky-500'
+                      : 'bg-emerald-500/10 text-emerald-500'
+                  "
+                >
+                  {{ d.calc_source === 'power_integral' ? '5s 功率积分' : '电表读数' }}
+                </span>
+              </div>
+              <div class="mt-0.5 text-[11px] text-slate-400 truncate">
+                {{ d.home_name }} / {{ d.room_name }}
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="font-mono text-sm font-semibold tabular-nums text-amber-500">
+                {{ energyData?.tariff?.currency_symbol }}{{ d.cost.toFixed(2) }}
+              </div>
+              <div class="font-mono text-[11px] text-slate-400 tabular-nums">
+                {{ d.kwh.toFixed(4) }} kWh
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div class="h-1.5 flex-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+              <div class="h-full rounded-full bg-brand" :style="{ width: `${d.share_pct}%` }" />
+            </div>
+            <span class="font-mono text-[11px] tabular-nums w-11 text-right text-slate-500">
+              {{ d.share_pct }}%
+            </span>
+          </div>
+        </div>
+        <div v-if="!(energyData?.devices || []).length" class="p-6 text-center text-xs text-slate-400">
+          当前筛选区间暂无设备能耗记录
+        </div>
+      </div>
+
+      <!-- Desktop Table (>= sm) -->
+      <div class="hidden sm:block overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead class="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 text-slate-500">
             <tr>
-              <th class="px-4 py-2.5">设备名称</th>
-              <th class="px-4 py-2.5">家庭 / 房间</th>
-              <th class="px-4 py-2.5 text-right">耗电量 (kWh)</th>
-              <th class="px-4 py-2.5 text-right">预估电费</th>
-              <th class="px-4 py-2.5 w-48">占比</th>
+              <th class="px-4 py-2.5 whitespace-nowrap">设备名称</th>
+              <th class="px-4 py-2.5 whitespace-nowrap">家庭 / 房间</th>
+              <th class="px-4 py-2.5 text-right whitespace-nowrap">耗电量 (kWh)</th>
+              <th class="px-4 py-2.5 text-right whitespace-nowrap">预估电费</th>
+              <th class="px-4 py-2.5 w-48 whitespace-nowrap">占比</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[var(--border-subtle)]">
@@ -725,12 +778,12 @@ onMounted(() => {
               :key="d.device_id"
               class="hover:bg-[var(--bg-elevated)]/40"
             >
-              <td class="px-4 py-2.5 font-medium">
+              <td class="px-4 py-2.5 font-medium whitespace-nowrap">
                 <div class="flex items-center gap-2">
                   <span>{{ d.device_name }}</span>
                   <span
                     v-if="d.calc_source"
-                    class="rounded px-1.5 py-0.5 text-[10px] font-normal"
+                    class="rounded px-1.5 py-0.5 text-[10px] font-normal whitespace-nowrap"
                     :class="
                       d.calc_source === 'power_integral'
                         ? 'bg-sky-500/10 text-sky-500'
@@ -741,9 +794,9 @@ onMounted(() => {
                   </span>
                 </div>
               </td>
-              <td class="px-4 py-2.5 text-slate-400">{{ d.home_name }} / {{ d.room_name }}</td>
-              <td class="px-4 py-2.5 text-right font-mono tabular-nums">{{ d.kwh.toFixed(4) }}</td>
-              <td class="px-4 py-2.5 text-right font-mono tabular-nums text-amber-500 font-medium">
+              <td class="px-4 py-2.5 text-slate-400 whitespace-nowrap">{{ d.home_name }} / {{ d.room_name }}</td>
+              <td class="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{{ d.kwh.toFixed(4) }}</td>
+              <td class="px-4 py-2.5 text-right font-mono tabular-nums text-amber-500 font-medium whitespace-nowrap">
                 {{ energyData?.tariff?.currency_symbol }}{{ d.cost.toFixed(2) }}
               </td>
               <td class="px-4 py-2.5">
@@ -764,21 +817,21 @@ onMounted(() => {
     <Teleport to="body">
       <div
         v-if="showTariffEditor"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-2 sm:p-4"
         @click.self="showTariffEditor = false"
       >
-        <div class="w-full max-w-2xl obs-card shadow-2xl overflow-hidden">
-          <div class="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
-            <h3 class="text-sm font-semibold">电价计费方案配置</h3>
-            <div class="flex items-center gap-2">
-              <button class="obs-btn" @click="openEditPlan()">
+        <div class="w-full max-w-2xl obs-card shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88vh]">
+          <div class="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-3 sm:py-3.5 shrink-0">
+            <h3 class="text-sm font-semibold truncate">电价计费方案配置</h3>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button class="obs-btn !py-1" @click="openEditPlan()">
                 <Plus class="h-3.5 w-3.5" /> 新建方案
               </button>
-              <button class="obs-btn" @click="showTariffEditor = false">关闭</button>
+              <button class="obs-btn !py-1" @click="showTariffEditor = false">关闭</button>
             </div>
           </div>
 
-          <div class="max-h-[75vh] overflow-y-auto p-5 space-y-4 text-xs">
+          <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
             <!-- Existing Plans Switcher -->
             <div v-if="plans.length" class="flex flex-wrap gap-1.5">
               <div
@@ -795,7 +848,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="mb-1 block font-medium">方案名称</label>
                 <input v-model="planForm.name" class="obs-input !text-xs" />
@@ -829,60 +882,96 @@ onMounted(() => {
             </div>
 
             <!-- TOU Time Slots -->
-            <div v-if="planForm.mode === 'tou' || planForm.mode === 'tou_tiered'" class="space-y-2">
-              <div class="flex items-center justify-between">
+            <div v-if="planForm.mode === 'tou' || planForm.mode === 'tou_tiered'" class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="font-semibold">峰平谷时段规则（支持跨午夜如 22:00 ~ 08:00）</span>
                 <button
-                  class="obs-btn !py-1"
+                  class="obs-btn !py-1 shrink-0 whitespace-nowrap"
                   @click="planForm.tou_rules.push({ name: 'custom', label: '平时', start: '12:00', end: '14:00', rate: 0.55 })"
                 >
                   <Plus class="h-3 w-3" /> 添加时段
                 </button>
               </div>
+
               <div
                 v-for="(r, idx) in planForm.tou_rules"
                 :key="idx"
-                class="grid grid-cols-5 gap-2 items-center"
+                class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 p-2.5 sm:border-0 sm:bg-transparent sm:p-0 space-y-2 sm:space-y-0 sm:grid sm:grid-cols-5 sm:gap-2 sm:items-center"
               >
-                <input v-model="r.label" placeholder="名称" class="obs-input !text-xs" />
-                <input v-model="r.start" placeholder="08:00" class="obs-input !text-xs font-mono" />
-                <input v-model="r.end" placeholder="22:00" class="obs-input !text-xs font-mono" />
-                <input v-model.number="r.rate" type="number" step="0.001" placeholder="元/度" class="obs-input !text-xs font-mono" />
-                <button class="obs-btn text-rose-500 justify-center" @click="planForm.tou_rules.splice(idx, 1)">
-                  <Trash2 class="h-3.5 w-3.5" />
-                </button>
+                <div class="flex items-center gap-2 sm:contents">
+                  <div class="flex-1 sm:contents">
+                    <label class="sm:hidden mb-0.5 block text-[10px] text-slate-400">时段名称</label>
+                    <input v-model="r.label" placeholder="名称" class="obs-input !text-xs" />
+                  </div>
+                  <div class="w-28 sm:w-auto sm:contents">
+                    <label class="sm:hidden mb-0.5 block text-[10px] text-slate-400">单价 (元/度)</label>
+                    <input v-model.number="r.rate" type="number" step="0.001" placeholder="元/度" class="obs-input !text-xs font-mono sm:order-4" />
+                  </div>
+                  <button
+                    class="obs-btn text-rose-500 justify-center mt-4 sm:mt-0 sm:order-5 shrink-0 !px-2.5"
+                    aria-label="删除时段"
+                    @click="planForm.tou_rules.splice(idx, 1)"
+                  >
+                    <Trash2 class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div class="grid grid-cols-2 gap-2 sm:contents">
+                  <div>
+                    <label class="sm:hidden mb-0.5 block text-[10px] text-slate-400">开始时间</label>
+                    <input v-model="r.start" placeholder="08:00" class="obs-input !text-xs font-mono sm:order-2" />
+                  </div>
+                  <div>
+                    <label class="sm:hidden mb-0.5 block text-[10px] text-slate-400">结束时间</label>
+                    <input v-model="r.end" placeholder="22:00" class="obs-input !text-xs font-mono sm:order-3" />
+                  </div>
+                </div>
               </div>
             </div>
 
             <!-- Tiered Rules -->
-            <div v-if="planForm.mode === 'tiered' || planForm.mode === 'tou_tiered'" class="space-y-2">
-              <div class="flex items-center justify-between">
+            <div v-if="planForm.mode === 'tiered' || planForm.mode === 'tou_tiered'" class="space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
                 <span class="font-semibold">阶梯加价档位</span>
-                <select v-model="planForm.tier_period" class="obs-input !w-28 !py-1 !text-xs">
+                <select v-model="planForm.tier_period" class="obs-input !w-28 !py-1 !text-xs shrink-0">
                   <option value="yearly">按年累计</option>
                   <option value="monthly">按月累计</option>
                 </select>
               </div>
-              <div v-for="(t, idx) in planForm.tiers" :key="idx" class="grid grid-cols-3 gap-2">
-                <input v-model="t.label" placeholder="档位名称" class="obs-input !text-xs" />
-                <input
-                  v-model="t.upto_kwh"
-                  type="number"
-                  placeholder="上限 kWh (留空无穷)"
-                  class="obs-input !text-xs font-mono"
-                />
-                <input
-                  v-model.number="t.extra_rate"
-                  type="number"
-                  step="0.01"
-                  placeholder="每度加价"
-                  class="obs-input !text-xs font-mono"
-                />
+              <div
+                v-for="(t, idx) in planForm.tiers"
+                :key="idx"
+                class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 p-2.5 sm:border-0 sm:bg-transparent sm:p-0 grid grid-cols-1 sm:grid-cols-3 gap-2"
+              >
+                <div>
+                  <label class="sm:hidden mb-0.5 block text-[10px] text-slate-400">档位名称</label>
+                  <input v-model="t.label" placeholder="档位名称" class="obs-input !text-xs" />
+                </div>
+                <div class="grid grid-cols-2 gap-2 sm:contents">
+                  <div>
+                    <label class="sm:hidden mb-0.5 block text-[10px] text-slate-400">上限 kWh</label>
+                    <input
+                      v-model="t.upto_kwh"
+                      type="number"
+                      placeholder="上限 kWh (留空无穷)"
+                      class="obs-input !text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label class="sm:hidden mb-0.5 block text-[10px] text-slate-400">每度加价</label>
+                    <input
+                      v-model.number="t.extra_rate"
+                      type="number"
+                      step="0.01"
+                      placeholder="每度加价"
+                      class="obs-input !text-xs font-mono"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-5 py-3">
+          <div class="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-4 sm:px-5 py-3 pb-safe shrink-0">
             <button class="obs-btn" @click="showTariffEditor = false">取消</button>
             <button class="obs-btn-primary" @click="savePlan">
               <Check class="h-3.5 w-3.5" /> 保存电价方案

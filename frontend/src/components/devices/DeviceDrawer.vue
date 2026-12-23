@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { X, ExternalLink, Wifi, WifiOff, Clock, RefreshCw } from 'lucide-vue-next'
 import { apiFetch } from '@/api/client'
@@ -114,6 +114,15 @@ function openFullDetail() {
   ui.closeDeviceDrawer()
   router.push(`/devices/${id}`)
 }
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && ui.activeDrawerDeviceId) {
+    ui.closeDeviceDrawer()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
@@ -132,60 +141,62 @@ function openFullDetail() {
         class="fixed right-0 top-0 bottom-0 z-50 flex w-full max-w-[480px] flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl"
       >
         <!-- Header -->
-        <div class="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
+        <div class="border-b border-[var(--border-subtle)] px-4 sm:px-5 py-3.5 space-y-2 shrink-0">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
               <h2 class="truncate text-base font-semibold">
                 {{ device?.effective_name || $t('app.loading') }}
               </h2>
               <span
                 v-if="device"
-                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0"
                 :class="
                   device.is_online
                     ? 'bg-emerald-500/10 text-emerald-500'
                     : 'bg-rose-500/10 text-rose-500'
                 "
               >
-                <Wifi v-if="device.is_online" class="h-3 w-3" />
-                <WifiOff v-else class="h-3 w-3" />
+                <Wifi v-if="device.is_online" class="h-3 w-3 shrink-0" />
+                <WifiOff v-else class="h-3 w-3 shrink-0" />
                 {{ device.is_online ? $t('devices.online') : $t('devices.offline') }}
               </span>
             </div>
-            <p v-if="device" class="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono truncate">
+            <button class="obs-btn !p-1.5 shrink-0" aria-label="关闭抽屉" @click="ui.closeDeviceDrawer()">
+              <X class="h-4 w-4" />
+            </button>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <p v-if="device" class="text-xs text-slate-500 dark:text-slate-400 font-mono truncate min-w-0">
               {{ device.home_name || '—' }} / {{ device.room_name || '未分配房间' }} · {{ device.model }} · {{ device.region.toUpperCase() }}
             </p>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button class="obs-btn-primary" @click="openFullDetail">
-              <ExternalLink class="h-3.5 w-3.5" />
-              {{ $t('devices.drawerDetailBtn') }}
-            </button>
-            <button class="obs-btn !p-1.5" @click="ui.closeDeviceDrawer()">
-              <X class="h-4 w-4" />
+            <button class="obs-btn-primary !py-1 !px-2.5 shrink-0" @click="openFullDetail">
+              <ExternalLink class="h-3 w-3" />
+              <span class="hidden sm:inline">{{ $t('devices.drawerDetailBtn') }}</span>
+              <span class="sm:hidden">详情页</span>
             </button>
           </div>
         </div>
 
         <!-- Body -->
-        <div class="flex-1 overflow-y-auto p-5 space-y-5">
+        <div class="flex-1 overflow-y-auto p-4 sm:p-5 pb-safe space-y-4 sm:space-y-5">
           <!-- Meta chips -->
           <div v-if="device" class="grid grid-cols-3 gap-2 text-xs">
-            <div class="rounded-lg border border-[var(--border-subtle)] p-2.5">
-              <div class="text-slate-400">采集频率</div>
+            <div class="rounded-lg border border-[var(--border-subtle)] p-2 sm:p-2.5 min-w-0">
+              <div class="text-[11px] text-slate-400 truncate">采集频率</div>
               <div class="mt-0.5 flex items-center gap-1 font-mono font-semibold tabular-nums">
-                <Clock class="h-3.5 w-3.5 text-brand" />
+                <Clock class="h-3.5 w-3.5 text-brand shrink-0" />
                 {{ device.poll_interval_sec }}s
               </div>
             </div>
-            <div class="rounded-lg border border-[var(--border-subtle)] p-2.5">
-              <div class="text-slate-400">活跃属性</div>
+            <div class="rounded-lg border border-[var(--border-subtle)] p-2 sm:p-2.5 min-w-0">
+              <div class="text-[11px] text-slate-400 truncate">活跃属性</div>
               <div class="mt-0.5 font-mono font-semibold tabular-nums">
                 {{ device.active_metrics_count }} / {{ device.total_metrics_count }}
               </div>
             </div>
-            <div class="rounded-lg border border-[var(--border-subtle)] p-2.5">
-              <div class="text-slate-400">局域网 IP</div>
+            <div class="rounded-lg border border-[var(--border-subtle)] p-2 sm:p-2.5 min-w-0">
+              <div class="text-[11px] text-slate-400 truncate">局域网 IP</div>
               <div class="mt-0.5 font-mono font-medium truncate">
                 {{ device.local_ip || 'Cloud' }}
               </div>
@@ -197,13 +208,13 @@ function openFullDetail() {
             <div class="mb-2 flex items-center justify-between text-xs font-medium text-slate-500">
               <span>近 2 小时核心指标曲线</span>
               <button
-                class="text-slate-400 hover:text-brand"
+                class="text-slate-400 hover:text-brand p-1"
                 @click="ui.activeDrawerDeviceId && loadDrawerData(ui.activeDrawerDeviceId)"
               >
                 <RefreshCw class="h-3.5 w-3.5" />
               </button>
             </div>
-            <div class="h-44">
+            <div class="h-48 sm:h-44">
               <LineAreaChart :series="series" :show-zoom="false" :loading="loading" />
             </div>
           </div>

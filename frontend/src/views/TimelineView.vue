@@ -14,6 +14,7 @@ import { useFilterStore } from '@/stores/filters'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useUiStore } from '@/stores/ui'
+import { useViewport } from '@/composables/useViewport'
 import StateTimelineChart, { type TimelineTrack } from '@/components/charts/StateTimelineChart.vue'
 import DeviceMetricTreePicker from '@/components/common/DeviceMetricTreePicker.vue'
 
@@ -31,6 +32,7 @@ const filters = useFilterStore()
 const prefs = usePreferencesStore()
 const realtime = useRealtimeStore()
 const ui = useUiStore()
+const { isCompact } = useViewport()
 
 const filterMode = computed<'devices' | 'metrics'>({
   get: () => prefs.timeline.filter_mode,
@@ -157,7 +159,8 @@ const hasEmptyExplicitSelection = computed(() => {
 
 const chartHeightPx = computed(() => {
   const count = timelineData.value?.tracks?.length || 0
-  return Math.max(320, Math.min(700, count * 38 + 90))
+  const perRow = isCompact.value ? 46 : 38
+  return Math.max(280, Math.min(720, count * perRow + 92))
 })
 
 function toggleDevice(deviceId: string) {
@@ -319,14 +322,14 @@ onMounted(() => {
         </label>
 
         <div class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1">
-          <span class="text-[11px] text-slate-400">功率负载阈值</span>
+          <span class="text-[11px] text-slate-400 whitespace-nowrap">功率负载阈值</span>
           <input
             v-model="powerThresholdInput"
             type="number"
             min="0.1"
             step="1"
-            placeholder="可选 W"
-            class="w-16 bg-transparent font-mono text-xs outline-none text-right"
+            placeholder="可选"
+            class="w-14 bg-transparent font-mono text-xs outline-none text-right"
           />
           <span class="text-[11px] text-slate-400">W</span>
         </div>
@@ -504,10 +507,10 @@ onMounted(() => {
     </div>
 
     <!-- State Timeline Chart -->
-    <div class="obs-card p-4">
+    <div class="obs-card p-3 sm:p-4 overflow-hidden">
       <div
         v-if="hasEmptyExplicitSelection"
-        class="flex h-72 items-center justify-center rounded-lg border border-dashed border-[var(--border-subtle)] text-xs text-slate-400"
+        class="flex h-64 sm:h-72 items-center justify-center rounded-lg border border-dashed border-[var(--border-subtle)] px-4 text-center text-xs text-slate-400"
       >
         未选择任何设备或状态属性，请在上方筛选器中勾选需要追踪的数据源
       </div>
@@ -523,45 +526,87 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Track Summary Table -->
+    <!-- Track Summary Cards (Mobile) & Table (Desktop) -->
     <div class="obs-card overflow-hidden">
-      <table class="w-full text-left text-xs">
-        <thead class="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 text-slate-500">
-          <tr>
-            <th class="px-4 py-2.5">设备 / 属性</th>
-            <th class="px-4 py-2.5">房间</th>
-            <th class="px-4 py-2.5 text-right">活跃运行时长</th>
-            <th class="px-4 py-2.5 text-right">状态切换次数</th>
-            <th class="px-4 py-2.5 w-48">活跃时间占比</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-[var(--border-subtle)]">
-          <tr
-            v-for="t in timelineData?.tracks || []"
-            :key="`${t.metric_id}-${t.semantic_role || ''}`"
-            class="hover:bg-[var(--bg-elevated)]/40 cursor-pointer"
-            @click="handleSelectTrack(t)"
-          >
-            <td class="px-4 py-2.5 font-medium">{{ t.device_name }} · {{ t.metric_name }}</td>
-            <td class="px-4 py-2.5 text-slate-400">{{ t.room_name || '—' }}</td>
-            <td class="px-4 py-2.5 text-right font-mono tabular-nums">{{ fmtDuration(t.active_sec || 0) }}</td>
-            <td class="px-4 py-2.5 text-right font-mono tabular-nums">{{ t.transitions }} 次</td>
-            <td class="px-4 py-2.5">
-              <div class="flex items-center gap-2">
-                <div class="h-1.5 flex-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                  <div class="h-full rounded-full bg-emerald-500" :style="{ width: `${t.active_pct}%` }" />
-                </div>
-                <span class="font-mono text-[11px] tabular-nums w-10 text-right">{{ t.active_pct }}%</span>
+      <!-- Mobile Cards (< sm) -->
+      <div class="sm:hidden divide-y divide-[var(--border-subtle)]">
+        <button
+          v-for="t in timelineData?.tracks || []"
+          :key="`${t.metric_id}-${t.semantic_role || ''}`"
+          type="button"
+          class="w-full p-3.5 text-left text-xs space-y-2 hover:bg-[var(--bg-elevated)]/40 transition-colors"
+          @click="handleSelectTrack(t)"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-semibold text-[var(--text-primary)] truncate">
+                {{ t.device_name }} · {{ t.metric_name }}
               </div>
-            </td>
-          </tr>
-          <tr v-if="!(timelineData?.tracks || []).length">
-            <td colspan="5" class="px-4 py-8 text-center text-slate-400">
-              {{ hasEmptyExplicitSelection ? '未勾选任何数据源' : '当前筛选范围内暂无状态轨迹数据' }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              <div class="mt-0.5 text-[11px] text-slate-400">
+                {{ t.room_name || '未分配房间' }}
+              </div>
+            </div>
+            <div class="text-right font-mono tabular-nums shrink-0">
+              <div class="font-semibold text-emerald-500">{{ fmtDuration(t.active_sec || 0) }}</div>
+              <div class="text-[10px] text-slate-400">切换 {{ t.transitions }} 次</div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div class="h-1.5 flex-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+              <div class="h-full rounded-full bg-emerald-500" :style="{ width: `${t.active_pct}%` }" />
+            </div>
+            <span class="font-mono text-[11px] tabular-nums w-11 text-right text-slate-500">
+              {{ t.active_pct }}%
+            </span>
+          </div>
+        </button>
+
+        <div v-if="!(timelineData?.tracks || []).length" class="px-4 py-8 text-center text-xs text-slate-400">
+          {{ hasEmptyExplicitSelection ? '未勾选任何数据源' : '当前筛选范围内暂无状态轨迹数据' }}
+        </div>
+      </div>
+
+      <!-- Desktop Table (>= sm) -->
+      <div class="hidden sm:block overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 text-slate-500">
+            <tr>
+              <th class="px-4 py-2.5 whitespace-nowrap">设备 / 属性</th>
+              <th class="px-4 py-2.5 whitespace-nowrap">房间</th>
+              <th class="px-4 py-2.5 text-right whitespace-nowrap">活跃运行时长</th>
+              <th class="px-4 py-2.5 text-right whitespace-nowrap">状态切换次数</th>
+              <th class="px-4 py-2.5 w-48 whitespace-nowrap">活跃时间占比</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--border-subtle)]">
+            <tr
+              v-for="t in timelineData?.tracks || []"
+              :key="`${t.metric_id}-${t.semantic_role || ''}`"
+              class="hover:bg-[var(--bg-elevated)]/40 cursor-pointer"
+              @click="handleSelectTrack(t)"
+            >
+              <td class="px-4 py-2.5 font-medium whitespace-nowrap">{{ t.device_name }} · {{ t.metric_name }}</td>
+              <td class="px-4 py-2.5 text-slate-400 whitespace-nowrap">{{ t.room_name || '—' }}</td>
+              <td class="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{{ fmtDuration(t.active_sec || 0) }}</td>
+              <td class="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{{ t.transitions }} 次</td>
+              <td class="px-4 py-2.5">
+                <div class="flex items-center gap-2">
+                  <div class="h-1.5 flex-1 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                    <div class="h-full rounded-full bg-emerald-500" :style="{ width: `${t.active_pct}%` }" />
+                  </div>
+                  <span class="font-mono text-[11px] tabular-nums w-10 text-right">{{ t.active_pct }}%</span>
+                </div>
+              </td>
+            </tr>
+            <tr v-if="!(timelineData?.tracks || []).length">
+              <td colspan="5" class="px-4 py-8 text-center text-slate-400">
+                {{ hasEmptyExplicitSelection ? '未勾选任何数据源' : '当前筛选范围内暂无状态轨迹数据' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </template>

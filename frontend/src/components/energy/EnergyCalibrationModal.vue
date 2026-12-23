@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { X, SlidersHorizontal, CloudDownload, Check, Clock, AlertCircle, ExternalLink } from 'lucide-vue-next'
+import { X, SlidersHorizontal, CloudDownload, Check, Clock, AlertCircle, ExternalLink, RotateCcw } from 'lucide-vue-next'
 import { apiFetch, buildQuery } from '@/api/client'
 import { useToastStore } from '@/stores/toast'
 
@@ -201,27 +201,33 @@ watch(
     if (isOpen) loadCalibration()
   },
 )
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && props.open) emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-2 sm:p-4"
       @click.self="emit('close')"
     >
-      <div class="w-full max-w-2xl obs-card shadow-2xl overflow-hidden text-xs">
-        <div class="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
-          <div class="flex items-center gap-2 text-sm font-semibold">
-            <SlidersHorizontal class="h-4 w-4 text-brand" />
-            电量基础值与米家云端自动校准
+      <div class="w-full max-w-2xl obs-card shadow-2xl overflow-hidden text-xs flex flex-col max-h-[92dvh] sm:max-h-[88vh]">
+        <div class="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-3 sm:py-3.5 shrink-0">
+          <div class="flex items-center gap-2 text-sm font-semibold min-w-0">
+            <SlidersHorizontal class="h-4 w-4 text-brand shrink-0" />
+            <span class="truncate">电量基础值与米家云端自动校准</span>
           </div>
-          <button class="obs-btn !p-1" @click="emit('close')">
+          <button class="obs-btn !p-1.5 sm:!p-1 shrink-0" @click="emit('close')">
             <X class="h-4 w-4" />
           </button>
         </div>
 
-        <div class="max-h-[78vh] overflow-y-auto p-5 space-y-5">
+        <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
           <div v-if="error" class="rounded-lg bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-rose-500">
             {{ error }}
           </div>
@@ -230,39 +236,41 @@ watch(
           </div>
 
           <!-- Section B: Auto-Calibration Data Provider (Mi Cloud /v2/user/statistics) -->
-          <div class="rounded-xl border border-sky-500/30 bg-sky-500/5 p-4 space-y-3">
-            <div class="flex items-center justify-between gap-2">
+          <div class="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5 sm:p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="font-semibold text-sky-600 dark:text-sky-400 flex items-center gap-1.5">
-                <CloudDownload class="h-4 w-4" />
-                自动校准源（Provider）：米家云端统计接口 (/v2/user/statistics)
+                <CloudDownload class="h-4 w-4 shrink-0" />
+                <span>自动校准源（Provider）：米家云端统计接口</span>
               </div>
-              <span class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-600 dark:text-sky-300">
+              <span class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-600 dark:text-sky-300 whitespace-nowrap">
                 支持跨账号按 DID 校准 OAuth2 设备
               </span>
             </div>
 
             <template v-if="providers.length">
-              <div class="flex flex-wrap items-center gap-2">
-                <select v-model="form.provider_account_id" class="obs-input !w-auto flex-1 !text-xs">
+              <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
+                <select v-model="form.provider_account_id" class="obs-input w-full sm:!w-auto sm:flex-1 !text-xs">
                   <option v-for="p in providers" :key="p.id" :value="p.id">
                     {{ p.label }} ({{ p.calibration_only ? '仅电费校准' : p.auth_type }})
                   </option>
                 </select>
-                <button
-                  class="obs-btn !border-sky-500/50 text-sky-600 dark:text-sky-400"
-                  :disabled="syncing"
-                  @click="fetchFromProvider(false)"
-                >
-                  <CloudDownload class="h-3.5 w-3.5" :class="syncing ? 'animate-bounce' : ''" />
-                  {{ syncing ? '正在拉取云端数据...' : '拉取并自动填充下方表单' }}
-                </button>
-                <button
-                  class="obs-btn-primary"
-                  :disabled="syncing"
-                  @click="fetchFromProvider(true)"
-                >
-                  一键自动校准并应用
-                </button>
+                <div class="grid grid-cols-1 sm:flex gap-2">
+                  <button
+                    class="obs-btn !border-sky-500/50 text-sky-600 dark:text-sky-400 justify-center"
+                    :disabled="syncing"
+                    @click="fetchFromProvider(false)"
+                  >
+                    <CloudDownload class="h-3.5 w-3.5 shrink-0" :class="syncing ? 'animate-bounce' : ''" />
+                    {{ syncing ? '正在拉取云端数据...' : '拉取并填充下方表单' }}
+                  </button>
+                  <button
+                    class="obs-btn-primary justify-center"
+                    :disabled="syncing"
+                    @click="fetchFromProvider(true)"
+                  >
+                    一键自动校准并应用
+                  </button>
+                </div>
               </div>
 
               <div class="flex flex-wrap items-center gap-4 pt-1 text-[11px]">
@@ -283,13 +291,14 @@ watch(
 
               <!-- Cloud preview breakdown table -->
               <div v-if="cloudPreview?.per_device?.length" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-                <div class="flex items-center justify-between px-3 py-1.5 bg-[var(--bg-elevated)]/60 text-[11px]">
+                <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[var(--bg-elevated)]/60 text-[11px]">
                   <span class="font-medium">云端统计预览 vs 本地 5s 积分</span>
-                  <button class="text-brand hover:underline" @click="applySuggestedScales">
+                  <button class="text-brand hover:underline whitespace-nowrap" @click="applySuggestedScales">
                     应用建议校准倍率
                   </button>
                 </div>
-                <table class="w-full text-left text-[11px]">
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-[11px] whitespace-nowrap">
                   <thead class="text-slate-400 border-b border-[var(--border-subtle)]">
                     <tr>
                       <th class="px-2.5 py-1.5">设备</th>
@@ -310,7 +319,8 @@ watch(
                       <td class="px-2.5 py-1.5 text-right">{{ pd.year_kwh }}</td>
                     </tr>
                   </tbody>
-                </table>
+                  </table>
+                </div>
               </div>
             </template>
 
@@ -332,9 +342,14 @@ watch(
 
           <!-- Section A: Manual / Unified Baseline Form -->
           <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-sm">账期电量基础值（基准点前以底数为准，基准点后自动叠加 5s 实时积分）</span>
-              <button class="text-[11px] text-slate-400 hover:text-rose-500" @click="resetBaselineZeros">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-semibold text-xs sm:text-sm">账期电量基础值（基准点前以底数为准，基准点后自动叠加 5s 实时积分）</span>
+              <button
+                type="button"
+                class="obs-btn !py-1 !px-2.5 !text-[11px] text-slate-500 hover:text-rose-500 hover:border-rose-500/40 shrink-0"
+                @click="resetBaselineZeros"
+              >
+                <RotateCcw class="h-3 w-3" />
                 清空重置为 0
               </button>
             </div>
@@ -377,19 +392,19 @@ watch(
               <div
                 v-for="d in devices"
                 :key="d.device_id"
-                class="flex items-center justify-between gap-3 px-3 py-2"
+                class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
               >
-                <div class="min-w-0">
-                  <span class="font-medium">{{ d.device_name }}</span>
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="font-medium truncate">{{ d.device_name }}</span>
                   <span
-                    class="ml-2 rounded px-1.5 py-0.5 text-[10px]"
+                    class="rounded px-1.5 py-0.5 text-[10px] whitespace-nowrap shrink-0"
                     :class="d.billing_enabled ? 'bg-brand/10 text-brand' : 'bg-[var(--bg-elevated)] text-slate-400'"
                   >
                     {{ d.billing_enabled ? '计费中' : '未计费' }}
                   </span>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                  <span class="text-slate-400">校准倍率</span>
+                  <span class="text-slate-400 whitespace-nowrap">校准倍率</span>
                   <input
                     v-model.number="d.energy_scale_factor"
                     type="number"
@@ -404,11 +419,11 @@ watch(
           </div>
         </div>
 
-        <div class="flex items-center justify-between border-t border-[var(--border-subtle)] px-5 py-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-t border-[var(--border-subtle)] px-4 sm:px-5 py-3 pb-safe shrink-0">
           <span class="text-[11px] text-slate-400">
             来源标记：<b class="font-mono">{{ form.source }}</b>
           </span>
-          <div class="flex gap-2">
+          <div class="flex items-center justify-end gap-2">
             <button class="obs-btn" @click="emit('close')">取消</button>
             <button class="obs-btn-primary" :disabled="saving" @click="saveCalibration">
               <Check class="h-3.5 w-3.5" /> {{ saving ? '保存中...' : '保存并应用校准' }}

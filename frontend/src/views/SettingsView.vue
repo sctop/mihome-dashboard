@@ -323,7 +323,7 @@ onMounted(loadAll)
 
     <!-- Section 1: Xiaomi Accounts -->
     <div class="obs-card overflow-hidden">
-      <div class="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-3.5">
         <div class="text-sm font-semibold">已绑定小米账号 ({{ accounts.length }})</div>
         <button class="obs-btn-primary" @click="loginModalOpen = true">
           <Plus class="h-3.5 w-3.5" /> 绑定新小米账号
@@ -334,16 +334,16 @@ onMounted(loadAll)
         <div
           v-for="acc in accounts"
           :key="acc.id"
-          class="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs"
+          class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-4 sm:px-5 py-3.5 text-xs"
         >
-          <div class="space-y-1">
-            <div class="flex items-center gap-2">
-              <span class="font-semibold text-sm">{{ acc.label }}</span>
-              <span class="rounded bg-brand/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-brand">
+          <div class="space-y-1.5 min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-semibold text-sm break-words">{{ acc.label }}</span>
+              <span class="rounded bg-brand/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-brand whitespace-nowrap shrink-0">
                 {{ acc.auth_type }}
               </span>
               <span
-                class="rounded px-1.5 py-0.5 text-[10px]"
+                class="rounded px-1.5 py-0.5 text-[10px] whitespace-nowrap shrink-0"
                 :class="
                   !acc.enabled
                     ? 'bg-slate-500/15 text-slate-400'
@@ -362,29 +362,31 @@ onMounted(loadAll)
                       : acc.status
                 }}
               </span>
+            </div>
+            <div v-if="acc.detected_regions?.length" class="flex flex-wrap items-center gap-1">
               <span
                 v-for="reg in acc.detected_regions"
                 :key="reg"
-                class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase"
+                class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-500 dark:text-slate-400"
               >
                 {{ reg }}
               </span>
             </div>
-            <div class="text-slate-400 font-mono text-[11px]">
+            <div class="text-slate-400 font-mono text-[11px] break-words">
               UID: {{ acc.mi_user_id }}
               <template v-if="!acc.calibration_only">
                 · {{ acc.home_count }} 家庭 / {{ acc.device_count }} 设备
               </template>
               <template v-else> · 不采集数据，仅作为电费校准 Provider</template>
-              <span v-if="acc.last_synced_at && !acc.calibration_only">
-                · 上次同步 {{ new Date(acc.last_synced_at).toLocaleString() }}
+              <span v-if="acc.last_synced_at && !acc.calibration_only" class="block sm:inline">
+                <span class="hidden sm:inline"> · </span>上次同步 {{ new Date(acc.last_synced_at).toLocaleString() }}
               </span>
             </div>
-            <div v-if="acc.last_error" class="text-rose-500">{{ acc.last_error }}</div>
+            <div v-if="acc.last_error" class="text-rose-500 break-words">{{ acc.last_error }}</div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <label v-if="acc.auth_type === 'oauth2' && acc.enabled" class="inline-flex items-center gap-1 cursor-pointer mr-1">
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <label v-if="acc.auth_type === 'oauth2' && acc.enabled" class="inline-flex items-center gap-1 cursor-pointer mr-1 whitespace-nowrap">
               <input
                 type="checkbox"
                 :checked="acc.mqtt_enabled"
@@ -397,7 +399,7 @@ onMounted(loadAll)
             <!-- Account Mode Segmented Selector -->
             <div class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
               <button
-                class="rounded-md px-2 py-1 transition-colors"
+                class="rounded-md px-2 py-1 whitespace-nowrap transition-colors"
                 :class="
                   accountModeOf(acc) === 'active'
                     ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium'
@@ -409,7 +411,7 @@ onMounted(loadAll)
               </button>
               <button
                 v-if="acc.auth_type === 'micloud'"
-                class="rounded-md px-2 py-1 transition-colors"
+                class="rounded-md px-2 py-1 whitespace-nowrap transition-colors"
                 :class="
                   accountModeOf(acc) === 'calibration_only'
                     ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 font-medium'
@@ -420,7 +422,7 @@ onMounted(loadAll)
                 仅电费校准
               </button>
               <button
-                class="rounded-md px-2 py-1 transition-colors"
+                class="rounded-md px-2 py-1 whitespace-nowrap transition-colors"
                 :class="
                   accountModeOf(acc) === 'disabled'
                     ? 'bg-slate-500/20 text-slate-600 dark:text-slate-300 font-medium'
@@ -441,7 +443,7 @@ onMounted(loadAll)
               <RefreshCw class="h-3.5 w-3.5" :class="syncingId === acc.id ? 'animate-spin' : ''" />
               同步设备
             </button>
-            <button class="obs-btn text-rose-500" @click="deleteAccount(acc)">
+            <button class="obs-btn text-rose-500" aria-label="移除账号" @click="deleteAccount(acc)">
               <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>
@@ -454,7 +456,7 @@ onMounted(loadAll)
     </div>
 
     <!-- Section 2: Global Collector Speed & Energy Rollup Settings -->
-    <div class="obs-card p-5 space-y-4 text-xs">
+    <div class="obs-card p-4 sm:p-5 space-y-4 text-xs">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Gauge class="h-4 w-4 text-brand" />
@@ -479,7 +481,7 @@ onMounted(loadAll)
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <!-- Global Poll Interval -->
         <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2.5">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-1">
             <label class="font-semibold">后端全局采集周期（秒）</label>
             <span class="text-[11px] text-slate-400">仅控制 collector 轮询入库，与前端刷新独立</span>
           </div>
@@ -523,7 +525,7 @@ onMounted(loadAll)
 
         <!-- Energy Max Gap Threshold -->
         <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3.5 space-y-2.5">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-1">
             <label class="font-semibold">功率积分断流判定阈值（秒）</label>
             <span class="text-[11px] text-slate-400">默认 0s（不截断）</span>
           </div>
@@ -574,16 +576,16 @@ onMounted(loadAll)
           </span>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
-            class="obs-btn"
+            class="obs-btn flex-1 sm:flex-none"
             :disabled="rebuildingRollups"
             @click="rebuildEnergyRollupsNow"
           >
             <RefreshCw class="h-3.5 w-3.5" :class="rebuildingRollups ? 'animate-spin' : ''" />
             {{ rebuildingRollups ? '重建中...' : '立即重建电量预聚合' }}
           </button>
-          <button class="obs-btn-primary" @click="requestSaveCollectorConfig">
+          <button class="obs-btn-primary flex-1 sm:flex-none" @click="requestSaveCollectorConfig">
             <Check class="h-3.5 w-3.5" /> 保存并应用采集设置
           </button>
         </div>
@@ -591,7 +593,7 @@ onMounted(loadAll)
     </div>
 
     <!-- Section 3: TimescaleDB Storage & Retention -->
-    <div class="obs-card p-5 space-y-4 text-xs">
+    <div class="obs-card p-4 sm:p-5 space-y-4 text-xs">
       <div class="flex items-center gap-2 text-sm font-semibold">
         <Database class="h-4 w-4 text-sky-500" />
         TimescaleDB 时序存储观测与留存/压缩策略
@@ -652,20 +654,20 @@ onMounted(loadAll)
 
     <!-- Section 3 & 4: Kiosk/UI Preferences & Admin Security -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div class="obs-card p-5 space-y-3.5 text-xs">
-        <div class="flex items-center justify-between gap-2">
+      <div class="obs-card p-4 sm:p-5 space-y-3.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 text-sm font-semibold">
-            <Monitor class="h-4 w-4 text-brand" />
-            前端刷新频率、界面偏好与 Kiosk 轮播
+            <Monitor class="h-4 w-4 text-brand shrink-0" />
+            <span>前端刷新频率、界面偏好与 Kiosk 轮播</span>
           </div>
-          <span class="rounded bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
+          <span class="rounded bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
             本机独立配置
           </span>
         </div>
 
         <!-- Decoupled Frontend Refresh Interval -->
         <div class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-3 space-y-2">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-1">
             <label class="font-semibold">前端数据实时刷新周期（秒）</label>
             <span class="font-mono text-[10px] text-slate-400">
               后端 {{ currentPollConfig.global_poll_interval_sec }}s · 前端 {{ formatRefreshSec(filters.refreshIntervalSec) }}
@@ -705,7 +707,7 @@ onMounted(loadAll)
           </p>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="mb-1 block font-medium">深浅主题</label>
             <select
@@ -733,17 +735,17 @@ onMounted(loadAll)
             </select>
           </div>
         </div>
-        <div class="flex items-center gap-2 pt-1">
+        <div class="flex flex-wrap items-center gap-2 pt-1">
           <button class="obs-btn" @click="ui.toggleDensity(); toast.success(`已切换为${ui.density === 'compact' ? '紧凑' : '标准'}信息密度`)">
-            当前信息密度：{{ ui.density === 'compact' ? '紧凑' : '标准' }}（点击切换）
+            信息密度：{{ ui.density === 'compact' ? '紧凑' : '标准' }}（点击切换）
           </button>
           <button class="obs-btn" @click="ui.toggleLocale(); toast.success(`界面语言已切换为 ${ui.locale}`)">
-            当前语言：{{ ui.locale }}（切换中/英）
+            界面语言：{{ ui.locale }}（切换中/英）
           </button>
         </div>
       </div>
 
-      <div class="obs-card p-5 space-y-3 text-xs">
+      <div class="obs-card p-4 sm:p-5 space-y-3 text-xs">
         <div class="flex items-center gap-2 text-sm font-semibold">
           <Shield class="h-4 w-4 text-emerald-500" />
           修改 WebUI 管理员密码
@@ -751,11 +753,11 @@ onMounted(loadAll)
         <div v-if="pwError" class="rounded bg-rose-500/10 px-3 py-1.5 text-rose-500">{{ pwError }}</div>
         <div v-if="pwOk" class="rounded bg-emerald-500/10 px-3 py-1.5 text-emerald-500">{{ pwOk }}</div>
         <input v-model="pwForm.current_password" type="password" placeholder="当前密码" class="obs-input !text-xs" />
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <input v-model="pwForm.new_password" type="password" placeholder="新密码（至少 8 位）" class="obs-input !text-xs" />
           <input v-model="pwForm.confirm_password" type="password" placeholder="确认新密码" class="obs-input !text-xs" />
         </div>
-        <button class="obs-btn-primary" @click="changePassword">更新管理员密码</button>
+        <button class="obs-btn-primary w-full sm:w-auto justify-center" @click="changePassword">更新管理员密码</button>
       </div>
     </div>
 
@@ -770,17 +772,17 @@ onMounted(loadAll)
     <Teleport to="body">
       <div
         v-if="showPollWarningDialog"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-2 sm:p-4"
         @click.self="!savingPollConfig && (showPollWarningDialog = false)"
       >
-        <div class="w-full max-w-lg obs-card shadow-2xl overflow-hidden text-xs">
-          <div class="flex items-center justify-between border-b border-amber-500/30 bg-amber-500/10 px-5 py-3.5">
-            <div class="flex items-center gap-2 text-sm font-semibold text-amber-600 dark:text-amber-400">
+        <div class="w-full max-w-lg obs-card shadow-2xl overflow-hidden text-xs flex flex-col max-h-[92dvh]">
+          <div class="flex items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 sm:px-5 py-3.5 shrink-0">
+            <div class="flex items-center gap-2 text-sm font-semibold text-amber-600 dark:text-amber-400 min-w-0">
               <AlertTriangle class="h-4 w-4 shrink-0" />
-              调整采集速度与积分参数风险提示
+              <span class="truncate">调整采集速度与积分参数风险提示</span>
             </div>
             <button
-              class="obs-btn !p-1"
+              class="obs-btn !p-1 shrink-0"
               :disabled="savingPollConfig"
               @click="showPollWarningDialog = false"
             >
@@ -788,7 +790,7 @@ onMounted(loadAll)
             </button>
           </div>
 
-          <div class="p-5 space-y-4 leading-relaxed">
+          <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 leading-relaxed">
             <p class="text-[var(--text-primary)] font-medium">
               修改全局采集速度或断流判定阈值可能会对时序数据点位置与累计计算产生以下影响，请确认后继续：
             </p>

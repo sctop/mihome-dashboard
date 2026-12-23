@@ -9,6 +9,8 @@ import {
   Check,
   Search,
   RotateCcw,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-vue-next'
 import { apiFetch, buildQuery } from '@/api/client'
 import { useFilterStore } from '@/stores/filters'
@@ -38,6 +40,7 @@ const realtime = useRealtimeStore()
 const seededMetricIds = ref<number[]>([])
 const metricSearch = ref('')
 const groups = ref<VirtualGroup[]>([])
+const mobilePickerOpen = ref(false)
 
 const selectedMetricIds = computed<number[]>(() =>
   prefs.analytics.selected_metric_ids !== null
@@ -436,8 +439,8 @@ onMounted(async () => {
           支持任意多台设备与虚拟分组同屏对比、不同单位自动双 Y 轴、原始 5s 钻取及按设备筛选的 24h 热力图
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2 text-xs">
-        <select v-model="granularity" class="obs-input !w-auto !py-1 !text-xs">
+      <div class="flex flex-wrap items-center gap-2 text-xs min-w-0">
+        <select v-model="granularity" class="obs-input !w-auto max-w-full !py-1 !text-xs">
           <option value="auto">采样粒度: 智能自动</option>
           <option value="raw">原始 5s 钻取</option>
           <option value="1m">1 分钟聚合</option>
@@ -459,7 +462,7 @@ onMounted(async () => {
           同比/环比叠加
         </label>
 
-        <select v-if="compareEnabled" v-model.number="compareOffsetHours" class="obs-input !w-auto !py-1 !text-xs">
+        <select v-if="compareEnabled" v-model.number="compareOffsetHours" class="obs-input !w-auto max-w-full !py-1 !text-xs">
           <option :value="24">对比昨日 (-24h)</option>
           <option :value="168">对比上周 (-7d)</option>
           <option :value="720">对比上月 (-30d)</option>
@@ -469,89 +472,128 @@ onMounted(async () => {
 
     <!-- Selector + Main Overlay Chart -->
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
-      <!-- Metric & Virtual Group Picker -->
-      <div class="obs-card p-3.5 space-y-2.5 max-h-[460px] flex flex-col">
-        <div class="flex items-center justify-between text-xs font-semibold">
-          <span>
-            选择叠加指标
-            <span class="ml-1 font-mono text-[10px] font-normal text-brand">
+      <!-- Metric & Virtual Group Picker (collapsible on < lg so chart stays above the fold on phones) -->
+      <div class="obs-card p-3.5 space-y-2.5 lg:max-h-[460px] flex flex-col min-w-0">
+        <div class="flex items-center justify-between gap-2 text-xs font-semibold">
+          <button
+            type="button"
+            class="flex items-center gap-1.5 text-left lg:pointer-events-none min-w-0"
+            @click="mobilePickerOpen = !mobilePickerOpen"
+          >
+            <span class="truncate">选择叠加指标</span>
+            <span class="font-mono text-[10px] font-normal text-brand shrink-0">
               ({{ selectedMetricIds.length + selectedGroupIds.length }})
             </span>
-          </span>
-          <button
-            class="text-[11px] text-slate-400 hover:text-brand"
-            @click="clearOverlaySelection"
-          >
-            清空
+            <ChevronUp v-if="mobilePickerOpen" class="h-3.5 w-3.5 text-slate-400 lg:hidden shrink-0" />
+            <ChevronDown v-else class="h-3.5 w-3.5 text-slate-400 lg:hidden shrink-0" />
           </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              class="lg:hidden text-[11px] font-normal text-brand"
+              @click="mobilePickerOpen = !mobilePickerOpen"
+            >
+              {{ mobilePickerOpen ? '收起' : '展开筛选' }}
+            </button>
+            <button
+              v-if="selectedMetricIds.length || selectedGroupIds.length"
+              type="button"
+              class="text-[11px] font-normal text-slate-400 hover:text-brand"
+              @click="clearOverlaySelection"
+            >
+              清空
+            </button>
+          </div>
         </div>
 
-        <div class="relative">
-          <Search class="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-          <input
-            v-model="metricSearch"
-            type="text"
-            placeholder="搜索设备、房间或指标..."
-            class="obs-input !pl-8 !py-1 !text-xs"
-          />
-        </div>
-
-        <div v-if="groups.length" class="space-y-1">
-          <div class="text-[10px] uppercase tracking-wider text-slate-400">虚拟聚合分组</div>
-          <label
-            v-for="g in groups"
-            :key="g.id"
-            class="flex items-center gap-2 rounded-md px-2 py-1 text-xs cursor-pointer hover:bg-[var(--bg-elevated)]"
+        <!-- Compact summary chips on mobile when collapsed -->
+        <div
+          v-if="!mobilePickerOpen && (selectedMetricIds.length || selectedGroupIds.length)"
+          class="flex lg:hidden flex-wrap gap-1.5"
+        >
+          <span
+            v-for="s in series.filter((x) => !x.is_comparison).slice(0, 4)"
+            :key="s.id"
+            class="rounded-md bg-brand/10 px-2 py-0.5 text-[11px] text-brand truncate max-w-full"
           >
+            {{ s.name }}
+          </span>
+        </div>
+
+        <div
+          class="flex-1 min-h-0 flex-col space-y-2.5"
+          :class="mobilePickerOpen ? 'flex max-h-[300px] lg:max-h-none' : 'hidden lg:flex'"
+        >
+          <div class="relative">
+            <Search class="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
             <input
-              type="checkbox"
-              :checked="selectedGroupIds.includes(g.id)"
-              class="accent-brand"
-              @change="toggleGroup(g.id)"
+              v-model="metricSearch"
+              type="text"
+              placeholder="搜索设备、房间或指标..."
+              class="obs-input !pl-8 !py-1 !text-xs"
             />
-            <span class="truncate font-medium">{{ g.name }}</span>
-          </label>
-        </div>
+          </div>
 
-        <div class="flex-1 overflow-y-auto space-y-1 border-t border-[var(--border-subtle)] pt-2">
-          <div class="text-[10px] uppercase tracking-wider text-slate-400">设备实时属性</div>
-          <label
-            v-for="m in numericMetrics"
-            :key="m.id"
-            class="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs cursor-pointer hover:bg-[var(--bg-elevated)]"
-          >
-            <div class="flex items-center gap-2 min-w-0">
+          <div v-if="groups.length" class="space-y-1">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">虚拟聚合分组</div>
+            <label
+              v-for="g in groups"
+              :key="g.id"
+              class="flex items-center gap-2 rounded-md px-2 py-1 text-xs cursor-pointer hover:bg-[var(--bg-elevated)]"
+            >
               <input
                 type="checkbox"
-                :checked="selectedMetricIds.includes(m.id)"
+                :checked="selectedGroupIds.includes(g.id)"
                 class="accent-brand shrink-0"
-                @change="toggleMetric(m.id)"
+                @change="toggleGroup(g.id)"
               />
-              <span class="truncate">{{ m.deviceName }} · {{ m.metricName }}</span>
+              <span class="truncate font-medium">{{ g.name }}</span>
+            </label>
+          </div>
+
+          <div class="flex-1 overflow-y-auto space-y-1 border-t border-[var(--border-subtle)] pt-2">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">设备实时属性</div>
+            <label
+              v-for="m in numericMetrics"
+              :key="m.id"
+              class="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs cursor-pointer hover:bg-[var(--bg-elevated)]"
+            >
+              <div class="flex items-center gap-2 min-w-0">
+                <input
+                  type="checkbox"
+                  :checked="selectedMetricIds.includes(m.id)"
+                  class="accent-brand shrink-0"
+                  @change="toggleMetric(m.id)"
+                />
+                <span class="truncate">{{ m.deviceName }} · {{ m.metricName }}</span>
+              </div>
+              <span class="font-mono text-[10px] text-slate-400 shrink-0">{{ m.unit }}</span>
+            </label>
+            <div v-if="!numericMetrics.length" class="py-4 text-center text-[11px] text-slate-400">
+              当前范围暂无匹配指标
             </div>
-            <span class="font-mono text-[10px] text-slate-400 shrink-0">{{ m.unit }}</span>
-          </label>
-          <div v-if="!numericMetrics.length" class="py-4 text-center text-[11px] text-slate-400">
-            当前范围暂无匹配指标
           </div>
         </div>
       </div>
 
       <!-- Overlay Chart + Stats Summary -->
-      <div class="obs-card p-4 lg:col-span-3 flex flex-col gap-3">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold">多曲线对比分析图（支持鼠标滚轮/拖拽框选缩放）</span>
-          <button class="obs-btn !p-1" @click="lineChartRef?.exportPng('analytics-compare.png')">
+      <div class="obs-card p-3.5 sm:p-4 lg:col-span-3 flex flex-col gap-3 min-w-0">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold truncate">
+            <span class="hidden sm:inline">多曲线对比分析图（支持鼠标滚轮/拖拽框选缩放）</span>
+            <span class="sm:hidden">多曲线对比分析图</span>
+          </span>
+          <button class="obs-btn !p-1 shrink-0" @click="lineChartRef?.exportPng('analytics-compare.png')">
             <Camera class="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div class="h-80">
+        <div class="h-72 sm:h-80 min-w-0">
           <div
             v-if="selectedMetricIds.length === 0 && selectedGroupIds.length === 0"
-            class="flex h-full items-center justify-center rounded-lg border border-dashed border-[var(--border-subtle)] text-xs text-slate-400"
+            class="flex h-full items-center justify-center rounded-lg border border-dashed border-[var(--border-subtle)] px-4 text-center text-xs text-slate-400"
           >
-            请在左侧勾选至少 1 个设备指标或虚拟分组进行对比分析
+            请在上方/左侧勾选至少 1 个设备指标或虚拟分组进行对比分析
           </div>
           <LineAreaChart
             v-else
@@ -568,10 +610,10 @@ onMounted(async () => {
           <div
             v-for="s in series"
             :key="s.id"
-            class="rounded-lg bg-[var(--bg-elevated)]/60 px-3 py-2 text-xs"
+            class="rounded-lg bg-[var(--bg-elevated)]/60 px-3 py-2 text-xs min-w-0"
           >
             <div class="truncate font-medium">{{ s.name }}</div>
-            <div class="mt-1 flex items-center justify-between font-mono text-[11px] text-slate-400 tabular-nums">
+            <div class="mt-1 flex items-center justify-between gap-2 font-mono text-[11px] text-slate-400 tabular-nums">
               <span>Min {{ s.stats.min ?? '—' }}</span>
               <span>Avg {{ s.stats.avg ?? '—' }}</span>
               <span>Max {{ s.stats.max ?? '—' }} {{ s.unit }}</span>
@@ -582,14 +624,14 @@ onMounted(async () => {
     </div>
 
     <!-- 24h x Date/Weekday Heatmap with Explicit Device Filter -->
-    <div class="obs-card p-4 space-y-3">
+    <div class="obs-card p-3.5 sm:p-4 space-y-3 min-w-0 overflow-hidden">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
           <h2 class="text-xs font-semibold">
             24 小时 × {{ heatmapDimension === 'weekday_hour' ? '星期' : '日期' }}分布热力图
           </h2>
           <span
-            class="rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
+            class="rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums whitespace-nowrap"
             :class="
               effectiveHeatmapDeviceIds.length === 0
                 ? 'bg-amber-500/15 text-amber-500'
@@ -600,25 +642,25 @@ onMounted(async () => {
           </span>
           <span
             v-if="isHeatmapCustomized"
-            class="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-500"
+            class="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-500 whitespace-nowrap"
           >
             已自定义筛选
           </span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2 text-xs">
-          <select v-model="heatmapRole" class="obs-input !w-auto !py-1 !text-xs">
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs min-w-0">
+          <select v-model="heatmapRole" class="obs-input !w-auto max-w-full !py-1 !text-xs">
             <option v-for="opt in heatmapRoleOptions" :key="opt.value" :value="opt.value">
               {{ opt.label }}
             </option>
           </select>
 
-          <select v-model="heatmapDimension" class="obs-input !w-auto !py-1 !text-xs">
+          <select v-model="heatmapDimension" class="obs-input !w-auto max-w-full !py-1 !text-xs">
             <option value="date_hour">日期 × 24h</option>
             <option value="weekday_hour">星期 × 24h</option>
           </select>
 
-          <select v-model="heatmapAgg" class="obs-input !w-auto !py-1 !text-xs">
+          <select v-model="heatmapAgg" class="obs-input !w-auto max-w-full !py-1 !text-xs">
             <option value="auto">聚合: 智能默认</option>
             <option value="sum">求和 (SUM)</option>
             <option value="avg">均值 (AVG)</option>
@@ -761,7 +803,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div class="h-72">
+      <div class="h-64 sm:h-72 min-w-0">
         <div
           v-if="heatmapCandidates.length > 0 && effectiveHeatmapDeviceIds.length === 0"
           class="flex h-full items-center justify-center rounded-lg border border-dashed border-[var(--border-subtle)] text-xs text-slate-400"

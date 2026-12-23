@@ -213,10 +213,12 @@ function clearAll() {
             class="h-1.5 w-1.5 rounded-full shrink-0"
             :class="g.device.is_online ? 'bg-emerald-500' : 'bg-rose-500'"
           />
-          <span class="font-medium truncate">{{ g.device.effective_name }}</span>
-          <span class="text-[10px] text-slate-400 truncate">
-            {{ g.device.home_name || '—' }} / {{ g.device.room_name || '未分配' }}
-          </span>
+          <div class="flex flex-col sm:flex-row sm:items-center sm:gap-1.5 min-w-0">
+            <span class="font-medium truncate">{{ g.device.effective_name }}</span>
+            <span class="text-[10px] text-slate-400 truncate">
+              {{ g.device.home_name || '—' }} / {{ g.device.room_name || '未分配' }}
+            </span>
+          </div>
         </div>
         <span class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-slate-400 shrink-0">
           {{ g.device.category }}
@@ -261,11 +263,11 @@ function clearAll() {
             </button>
             <button
               type="button"
-              class="flex items-center gap-1.5 min-w-0 text-left"
+              class="flex flex-col sm:flex-row sm:items-center sm:gap-1.5 min-w-0 text-left"
               @click="toggleExpand(g.device.id)"
             >
-              <span class="font-medium truncate">{{ g.device.effective_name }}</span>
-              <span class="text-[10px] text-slate-400 truncate">{{ g.device.room_name || g.device.home_name }}</span>
+              <span class="font-medium truncate max-w-full">{{ g.device.effective_name }}</span>
+              <span class="text-[10px] text-slate-400 truncate max-w-full">{{ g.device.room_name || g.device.home_name }}</span>
             </button>
           </div>
           <span class="font-mono text-[10px] text-slate-400 shrink-0">
@@ -275,7 +277,7 @@ function clearAll() {
 
         <div
           v-if="expandedIds.has(g.device.id)"
-          class="grid grid-cols-1 sm:grid-cols-2 gap-1 px-6 py-2 bg-[var(--bg-surface)]"
+          class="grid grid-cols-1 sm:grid-cols-2 gap-1 px-3 sm:px-6 py-2 bg-[var(--bg-surface)]"
         >
           <label
             v-for="m in g.metrics"

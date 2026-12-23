@@ -113,43 +113,47 @@ onMounted(() => loadAll(false))
 <template>
   <div v-if="device" class="space-y-4">
     <!-- Top Back + Title -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <button class="obs-btn !p-2" @click="router.back()">
+    <div class="flex flex-wrap items-start sm:items-center justify-between gap-3">
+      <div class="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+        <button class="obs-btn !p-2 shrink-0" aria-label="返回" @click="router.back()">
           <ArrowLeft class="h-4 w-4" />
         </button>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-base font-semibold">{{ device.effective_name }}</h1>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base font-semibold truncate">{{ device.effective_name }}</h1>
             <span
               v-if="!device.enabled"
-              class="rounded-full bg-slate-500/15 px-2 py-0.5 text-[11px] text-slate-400"
+              class="rounded-full bg-slate-500/15 px-2 py-0.5 text-[11px] text-slate-400 whitespace-nowrap shrink-0"
             >
               已禁用
             </span>
             <span
               v-else-if="device.home_enabled === false"
-              class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-500"
+              class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-500 whitespace-nowrap shrink-0"
             >
               所属家庭已禁用
             </span>
             <span
               v-else
-              class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
+              class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] whitespace-nowrap shrink-0"
               :class="device.is_online ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'"
             >
-              <Wifi v-if="device.is_online" class="h-3 w-3" />
-              <WifiOff v-else class="h-3 w-3" />
+              <Wifi v-if="device.is_online" class="h-3 w-3 shrink-0" />
+              <WifiOff v-else class="h-3 w-3 shrink-0" />
               {{ device.is_online ? '在线' : '离线' }}
             </span>
           </div>
-          <p class="text-xs text-slate-400 font-mono">
-            {{ device.home_name }} / {{ device.room_name || '未分配房间' }} · {{ device.model }} · DID: {{ device.did }}
-          </p>
+          <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-400 font-mono">
+            <span>{{ device.home_name }} / {{ device.room_name || '未分配房间' }}</span>
+            <span class="hidden sm:inline">·</span>
+            <span class="break-words">{{ device.model }}</span>
+            <span class="hidden sm:inline">·</span>
+            <span class="whitespace-nowrap">DID: {{ device.did }}</span>
+          </div>
         </div>
       </div>
 
-      <button class="obs-btn" @click="exportDeviceCsv">
+      <button class="obs-btn w-full sm:w-auto justify-center" @click="exportDeviceCsv">
         <Download class="h-3.5 w-3.5" /> 导出本设备 CSV
       </button>
     </div>
@@ -177,48 +181,52 @@ onMounted(() => loadAll(false))
     </div>
 
     <!-- Device Settings Bar -->
-    <div class="obs-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end text-xs">
-      <div>
-        <label class="mb-1 block text-slate-400">自定义别名</label>
-        <input v-model="device.custom_alias" :placeholder="device.name" class="obs-input !text-xs" />
+    <div class="obs-card p-3.5 sm:p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 items-end text-xs">
+      <div class="grid grid-cols-2 gap-2.5 sm:contents">
+        <div>
+          <label class="mb-1 block text-slate-400">自定义别名</label>
+          <input v-model="device.custom_alias" :placeholder="device.name" class="obs-input !text-xs" />
+        </div>
+        <div>
+          <label class="mb-1 block text-slate-400">采集频率 (秒)</label>
+          <input v-model.number="device.poll_interval_sec" type="number" min="2" max="3600" class="obs-input !text-xs font-mono" />
+        </div>
       </div>
-      <div>
-        <label class="mb-1 block text-slate-400">采集频率 (秒)</label>
-        <input v-model.number="device.poll_interval_sec" type="number" min="2" max="3600" class="obs-input !text-xs font-mono" />
+      <div class="grid grid-cols-2 gap-2 sm:contents">
+        <label class="flex items-center gap-2 py-1.5 sm:py-2 cursor-pointer font-medium">
+          <input v-model="device.enabled" type="checkbox" class="accent-brand" />
+          启用该设备
+        </label>
+        <label class="flex items-center gap-2 py-1.5 sm:py-2 cursor-pointer">
+          <input v-model="device.poll_enabled" type="checkbox" class="accent-brand" />
+          启用定时采集
+        </label>
+        <label class="flex items-center gap-2 py-1.5 sm:py-2 cursor-pointer">
+          <input v-model="device.stats_enabled" type="checkbox" class="accent-brand" />
+          计入全局统计
+        </label>
+        <label class="flex items-center gap-2 py-1.5 sm:py-2 cursor-pointer">
+          <input v-model="device.billing_enabled" type="checkbox" class="accent-brand" />
+          计入电费核算
+        </label>
       </div>
-      <label class="flex items-center gap-2 py-2 cursor-pointer font-medium">
-        <input v-model="device.enabled" type="checkbox" class="accent-brand" />
-        启用该设备
-      </label>
-      <label class="flex items-center gap-2 py-2 cursor-pointer">
-        <input v-model="device.poll_enabled" type="checkbox" class="accent-brand" />
-        启用定时采集
-      </label>
-      <label class="flex items-center gap-2 py-2 cursor-pointer">
-        <input v-model="device.stats_enabled" type="checkbox" class="accent-brand" />
-        计入全局统计
-      </label>
-      <label class="flex items-center gap-2 py-2 cursor-pointer">
-        <input v-model="device.billing_enabled" type="checkbox" class="accent-brand" />
-        计入电费核算
-      </label>
-      <button class="obs-btn-primary" :disabled="saving" @click="saveDeviceSettings">
+      <button class="obs-btn-primary w-full lg:w-auto justify-center" :disabled="saving" @click="saveDeviceSettings">
         <Save class="h-3.5 w-3.5" /> {{ saving ? '保存中...' : '保存设备配置' }}
       </button>
     </div>
 
     <!-- Numeric History Chart -->
-    <div v-if="series.length" class="obs-card p-4">
+    <div v-if="series.length" class="obs-card p-3.5 sm:p-4">
       <h2 class="mb-3 text-xs font-semibold">设备数值属性历史曲线</h2>
-      <div class="h-80">
+      <div class="h-72 sm:h-80">
         <LineAreaChart :series="series" :dual-axis="true" :loading="loading" />
       </div>
     </div>
 
     <!-- State Timeline -->
-    <div v-if="timeline?.tracks?.length" class="obs-card p-4">
+    <div v-if="timeline?.tracks?.length" class="obs-card p-3.5 sm:p-4">
       <h2 class="mb-3 text-xs font-semibold">设备开关与模式状态时间轴</h2>
-      <div class="h-48">
+      <div class="h-52 sm:h-48">
         <StateTimelineChart
           :tracks="timeline.tracks"
           :start="timeline.start"
@@ -230,10 +238,92 @@ onMounted(() => loadAll(false))
 
     <!-- Complete MIoT Spec Property Editor -->
     <div class="obs-card overflow-hidden">
-      <div class="border-b border-[var(--border-subtle)] px-4 py-3 text-xs font-semibold">
+      <div class="border-b border-[var(--border-subtle)] px-3.5 sm:px-4 py-3 text-xs font-semibold">
         MIoT Spec 完整属性树配置 ({{ device.metrics.length }} 项)
       </div>
-      <div class="overflow-x-auto">
+
+      <!-- Mobile Property Cards (< md) -->
+      <div class="md:hidden divide-y divide-[var(--border-subtle)]">
+        <div v-for="m in device.metrics" :key="m.id" class="p-3.5 space-y-2.5 text-xs">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="font-semibold truncate">{{ m.effective_name }}</span>
+                <span class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 shrink-0">
+                  {{ m.siid }}.{{ m.piid }}
+                </span>
+              </div>
+              <div class="mt-0.5 text-[10px] text-slate-400 truncate">
+                {{ m.service_name }} · {{ m.semantic_role }}
+              </div>
+            </div>
+            <div class="font-mono text-sm font-semibold tabular-nums shrink-0 text-right">
+              {{ m.last_value_num != null ? m.last_value_num : m.last_value_text || '—' }}
+              <span class="text-[11px] font-normal text-slate-400">{{ m.unit }}</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="mb-0.5 block text-[10px] text-slate-400">倍率</label>
+              <input
+                :value="m.scale_factor"
+                type="number"
+                step="0.001"
+                class="obs-input !py-1 !px-2 !text-[11px] font-mono"
+                @change="patchMetric(m, { scale_factor: Number(($event.target as HTMLInputElement).value) })"
+              />
+            </div>
+            <div>
+              <label class="mb-0.5 block text-[10px] text-slate-400">单位</label>
+              <input
+                :value="m.unit"
+                class="obs-input !py-1 !px-2 !text-[11px]"
+                @change="patchMetric(m, { unit: ($event.target as HTMLInputElement).value })"
+              />
+            </div>
+            <div>
+              <label class="mb-0.5 block text-[10px] text-slate-400">频率 (s)</label>
+              <input
+                :value="m.poll_interval_override ?? ''"
+                type="number"
+                min="2"
+                placeholder="跟随设备"
+                class="obs-input !py-1 !px-2 !text-[11px] font-mono"
+                @change="
+                  ($event.target as HTMLInputElement).value
+                    ? patchMetric(m, { poll_interval_override: Number(($event.target as HTMLInputElement).value) })
+                    : patchMetric(m, { clear_interval_override: true })
+                "
+              />
+            </div>
+          </div>
+
+          <div class="flex items-center gap-5 pt-0.5 text-[11px]">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                :checked="m.poll_enabled"
+                class="accent-brand"
+                @change="patchMetric(m, { poll_enabled: !m.poll_enabled })"
+              />
+              开启采集
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                :checked="m.stats_enabled"
+                class="accent-brand"
+                @change="patchMetric(m, { stats_enabled: !m.stats_enabled })"
+              />
+              计入统计
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Table (>= md) -->
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead class="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 text-slate-500">
             <tr>

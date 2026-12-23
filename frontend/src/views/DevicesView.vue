@@ -29,6 +29,7 @@ const statusFilter = ref<'all' | 'enabled' | 'disabled'>('all')
 const expandedDevices = ref<Set<string>>(new Set())
 const selectedDeviceIds = ref<Set<string>>(new Set())
 const bulkInterval = ref(5)
+const showDisabledHomes = ref(false)
 
 // Full management inventory (includes disabled homes & disabled devices for active accounts)
 const manageHomes = ref<MiHome[]>([])
@@ -51,7 +52,9 @@ function isEffectivelyEnabled(d: MiDevice): boolean {
   return d.enabled && d.home_enabled !== false
 }
 
-const enabledHomeCount = computed(() => manageHomes.value.filter((h) => h.enabled).length)
+const enabledHomes = computed(() => manageHomes.value.filter((h) => h.enabled))
+const disabledHomes = computed(() => manageHomes.value.filter((h) => !h.enabled))
+const enabledHomeCount = computed(() => enabledHomes.value.length)
 const enabledDeviceCount = computed(() => manageDevices.value.filter(isEffectivelyEnabled).length)
 const disabledDeviceCount = computed(() => manageDevices.value.length - enabledDeviceCount.value)
 
@@ -334,20 +337,20 @@ onMounted(async () => {
         </p>
       </div>
 
-      <div class="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-xs">
+      <div class="flex w-full sm:w-auto items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-xs">
         <button
-          class="rounded-md px-3 py-1 font-medium"
+          class="flex-1 sm:flex-none rounded-md px-2.5 sm:px-3 py-1.5 sm:py-1 font-medium whitespace-nowrap text-center"
           :class="activeTab === 'hierarchy' ? 'bg-brand text-white' : 'text-slate-500'"
           @click="activeTab = 'hierarchy'"
         >
-          家庭与设备配置 ({{ enabledDeviceCount }}/{{ manageDevices.length }})
+          家庭与设备 ({{ enabledDeviceCount }}/{{ manageDevices.length }})
         </button>
         <button
-          class="rounded-md px-3 py-1 font-medium"
+          class="flex-1 sm:flex-none rounded-md px-2.5 sm:px-3 py-1.5 sm:py-1 font-medium whitespace-nowrap text-center"
           :class="activeTab === 'groups' ? 'bg-brand text-white' : 'text-slate-500'"
           @click="activeTab = 'groups'"
         >
-          虚拟聚合分组 ({{ groups.length }})
+          虚拟分组 ({{ groups.length }})
         </button>
       </div>
     </div>
@@ -356,7 +359,7 @@ onMounted(async () => {
     <template v-if="activeTab === 'hierarchy'">
       <!-- Level 1 & 2: Homes & Rooms Matrix -->
       <div v-if="manageHomes.length" class="space-y-2.5">
-        <div class="flex items-center justify-between text-xs text-slate-400 px-0.5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs text-slate-400 px-0.5">
           <span>
             家庭列表：已启用
             <strong class="text-[var(--text-primary)] font-mono">{{ enabledHomeCount }}</strong> /
@@ -365,76 +368,57 @@ onMounted(async () => {
           <span class="text-[11px]">禁用家庭会同步隐藏其下全部设备并停止采集</span>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <!-- Enabled Homes -->
+        <div v-if="enabledHomes.length" class="grid grid-cols-1 lg:grid-cols-2 gap-3">
           <div
-            v-for="h in manageHomes"
+            v-for="h in enabledHomes"
             :key="h.id"
-            class="obs-card p-4 space-y-3 transition-opacity"
-            :class="!h.enabled ? 'opacity-70 border-dashed bg-[var(--bg-canvas)]/40' : ''"
+            class="obs-card p-3.5 sm:p-4 space-y-3 transition-opacity"
           >
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-              <div class="flex items-center gap-2 min-w-0">
-                <Home class="h-4 w-4 shrink-0" :class="h.enabled ? 'text-brand' : 'text-slate-400'" />
-                <span class="font-semibold text-sm truncate" :class="!h.enabled ? 'text-slate-400 line-through' : ''">
+              <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <Home class="h-4 w-4 shrink-0 text-brand" />
+                <span class="font-semibold text-sm truncate">
                   {{ h.name }}
                 </span>
-                <span class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase">
+                <span class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase shrink-0">
                   {{ h.region }}
                 </span>
-                <span
-                  v-if="!h.enabled"
-                  class="rounded bg-slate-500/15 px-1.5 py-0.5 text-[10px] text-slate-400"
-                >
-                  已禁用
-                </span>
-                <span v-else class="text-[11px] text-slate-400 font-mono">
+                <span class="text-[11px] text-slate-400 font-mono whitespace-nowrap shrink-0">
                   {{ h.enabled_device_count ?? h.device_count }}/{{ h.device_count }} 设备
                 </span>
               </div>
 
-              <div class="flex items-center gap-2.5 text-xs shrink-0">
-                <template v-if="h.enabled">
-                  <label class="inline-flex items-center gap-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      :checked="h.poll_enabled"
-                      class="accent-brand"
-                      @change="patchHome(h, { poll_enabled: !h.poll_enabled })"
-                    />
-                    采集
-                  </label>
-                  <label class="inline-flex items-center gap-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      :checked="h.stats_enabled"
-                      class="accent-brand"
-                      @change="patchHome(h, { stats_enabled: !h.stats_enabled })"
-                    />
-                    统计
-                  </label>
-                </template>
+              <div class="flex flex-wrap items-center gap-2.5 text-xs">
+                <label class="inline-flex items-center gap-1 cursor-pointer whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    :checked="h.poll_enabled"
+                    class="accent-brand"
+                    @change="patchHome(h, { poll_enabled: !h.poll_enabled })"
+                  />
+                  采集
+                </label>
+                <label class="inline-flex items-center gap-1 cursor-pointer whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    :checked="h.stats_enabled"
+                    class="accent-brand"
+                    @change="patchHome(h, { stats_enabled: !h.stats_enabled })"
+                  />
+                  统计
+                </label>
 
                 <!-- Home Enable / Disable Segmented Toggle -->
                 <div class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
                   <button
-                    class="rounded-md px-2 py-0.5 transition-colors"
-                    :class="
-                      h.enabled
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium'
-                        : 'text-slate-400 hover:text-[var(--text-primary)]'
-                    "
-                    @click="!h.enabled && patchHome(h, { enabled: true })"
+                    class="rounded-md px-2 py-0.5 whitespace-nowrap transition-colors bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium"
                   >
                     已启用
                   </button>
                   <button
-                    class="rounded-md px-2 py-0.5 transition-colors"
-                    :class="
-                      !h.enabled
-                        ? 'bg-slate-500/20 text-slate-600 dark:text-slate-300 font-medium'
-                        : 'text-slate-400 hover:text-[var(--text-primary)]'
-                    "
-                    @click="h.enabled && patchHome(h, { enabled: false })"
+                    class="rounded-md px-2 py-0.5 whitespace-nowrap transition-colors text-slate-400 hover:text-[var(--text-primary)]"
+                    @click="patchHome(h, { enabled: false })"
                   >
                     已禁用
                   </button>
@@ -442,13 +426,8 @@ onMounted(async () => {
               </div>
             </div>
 
-            <!-- Disabled Notice -->
-            <div v-if="!h.enabled" class="text-[11px] text-slate-400">
-              该家庭及其下 {{ h.device_count }} 台设备已停止采集，并在顶部切换器、看板、图表、电费、校准与导出中完全隐藏。
-            </div>
-
             <!-- Rooms inside Enabled Home -->
-            <div v-else-if="h.rooms.length" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div v-if="h.rooms.length" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div
                 v-for="r in h.rooms"
                 :key="r.id"
@@ -457,7 +436,7 @@ onMounted(async () => {
                 <div class="flex items-center gap-1.5 min-w-0">
                   <DoorOpen class="h-3.5 w-3.5 text-slate-400 shrink-0" />
                   <span class="truncate font-medium">{{ r.name }}</span>
-                  <span class="text-[10px] text-slate-400">({{ r.device_count }})</span>
+                  <span class="text-[10px] text-slate-400 shrink-0">({{ r.device_count }})</span>
                 </div>
                 <div class="flex items-center gap-2.5 shrink-0 text-[11px]">
                   <label class="inline-flex items-center gap-1 cursor-pointer">
@@ -484,33 +463,93 @@ onMounted(async () => {
             <div v-else class="text-[11px] text-slate-400">暂无房间划分</div>
           </div>
         </div>
+
+        <!-- Collapsible Disabled Homes Drawer (avoids ~650px of vertical scroll waste on mobile) -->
+        <div v-if="disabledHomes.length" class="obs-card overflow-hidden border-dashed">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-slate-500 hover:bg-[var(--bg-elevated)]/40 transition-colors"
+            @click="showDisabledHomes = !showDisabledHomes"
+          >
+            <div class="flex items-center gap-2 min-w-0">
+              <ChevronDown v-if="showDisabledHomes" class="h-4 w-4 shrink-0" />
+              <ChevronRight v-else class="h-4 w-4 shrink-0" />
+              <span class="font-medium truncate">
+                已禁用家庭 ({{ disabledHomes.length }} 个)
+              </span>
+              <span class="hidden sm:inline text-[11px] text-slate-400">
+                已停止采集并在全站隐藏
+              </span>
+            </div>
+            <span class="text-[11px] text-brand shrink-0 whitespace-nowrap">
+              {{ showDisabledHomes ? '收起' : '展开管理' }}
+            </span>
+          </button>
+
+          <div
+            v-if="showDisabledHomes"
+            class="grid grid-cols-1 lg:grid-cols-2 gap-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 p-3"
+          >
+            <div
+              v-for="h in disabledHomes"
+              :key="h.id"
+              class="rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3 space-y-2 opacity-80"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <Home class="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <span class="font-semibold text-xs text-slate-400 line-through truncate">
+                    {{ h.name }}
+                  </span>
+                  <span class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] uppercase shrink-0">
+                    {{ h.region }}
+                  </span>
+                  <span class="text-[10px] text-slate-400 font-mono whitespace-nowrap shrink-0">
+                    {{ h.device_count }} 设备
+                  </span>
+                </div>
+                <button
+                  class="obs-btn !py-1 !px-2.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+                  @click="patchHome(h, { enabled: true })"
+                >
+                  重新启用
+                </button>
+              </div>
+              <div class="text-[11px] text-slate-400">
+                该家庭及其下 {{ h.device_count }} 台设备已停止采集并在看板、图表与导出中隐藏。
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Level 3: Devices & Expandable MIoT Spec Property Tree -->
       <div class="obs-card overflow-hidden">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <label class="inline-flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer mr-1">
-              <input
-                type="checkbox"
-                :checked="allFilteredSelected"
-                class="accent-brand"
-                @change="toggleSelectAllFiltered"
-              />
-              全选
-            </label>
+        <div class="flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] px-3.5 sm:px-4 py-3">
+          <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+              <label class="inline-flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer shrink-0 whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  :checked="allFilteredSelected"
+                  class="accent-brand"
+                  @change="toggleSelectAllFiltered"
+                />
+                全选
+              </label>
 
-            <div class="relative w-56">
-              <Search class="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-              <input
-                v-model="search"
-                type="text"
-                placeholder="筛选设备名 / 房间 / 型号..."
-                class="obs-input !pl-8 !py-1 !text-xs"
-              />
+              <div class="relative flex-1 sm:w-56 sm:flex-none">
+                <Search class="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  v-model="search"
+                  type="text"
+                  placeholder="筛选设备名 / 房间 / 型号..."
+                  class="obs-input !pl-8 !py-1 !text-xs"
+                />
+              </div>
             </div>
 
-            <select v-model="homeFilter" class="obs-input !w-auto max-w-[160px] !py-1 !text-xs">
+            <select v-model="homeFilter" class="obs-input w-full sm:!w-auto sm:max-w-[160px] !py-1 !text-xs">
               <option value="all">全部家庭</option>
               <option v-for="h in manageHomes" :key="h.id" :value="h.id">
                 {{ h.name }}{{ h.enabled ? '' : ' (已禁用)' }}
@@ -518,23 +557,23 @@ onMounted(async () => {
               <option value="__unassigned__">未分配家庭</option>
             </select>
 
-            <div class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+            <div class="flex w-full sm:w-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
               <button
-                class="rounded-md px-2 py-0.5"
+                class="flex-1 sm:flex-none rounded-md px-2 py-1 sm:py-0.5 whitespace-nowrap text-center"
                 :class="statusFilter === 'all' ? 'bg-[var(--bg-surface)] text-brand font-medium shadow-xs' : 'text-slate-400'"
                 @click="statusFilter = 'all'"
               >
                 全部 ({{ manageDevices.length }})
               </button>
               <button
-                class="rounded-md px-2 py-0.5"
+                class="flex-1 sm:flex-none rounded-md px-2 py-1 sm:py-0.5 whitespace-nowrap text-center"
                 :class="statusFilter === 'enabled' ? 'bg-[var(--bg-surface)] text-emerald-500 font-medium shadow-xs' : 'text-slate-400'"
                 @click="statusFilter = 'enabled'"
               >
                 已启用 ({{ enabledDeviceCount }})
               </button>
               <button
-                class="rounded-md px-2 py-0.5"
+                class="flex-1 sm:flex-none rounded-md px-2 py-1 sm:py-0.5 whitespace-nowrap text-center"
                 :class="statusFilter === 'disabled' ? 'bg-[var(--bg-surface)] text-slate-500 font-medium shadow-xs' : 'text-slate-400'"
                 @click="statusFilter = 'disabled'"
               >
@@ -574,20 +613,20 @@ onMounted(async () => {
             :class="!isEffectivelyEnabled(d) ? 'bg-[var(--bg-canvas)]/40 opacity-70' : ''"
           >
             <!-- Device Row -->
-            <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-[var(--bg-elevated)]/40">
-              <div class="flex items-center gap-2.5 min-w-0">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 px-3.5 sm:px-4 py-3 hover:bg-[var(--bg-elevated)]/40">
+              <div class="flex items-start sm:items-center gap-2 min-w-0">
                 <input
                   type="checkbox"
                   :checked="selectedDeviceIds.has(d.id)"
-                  class="accent-brand"
+                  class="accent-brand mt-0.5 sm:mt-0 shrink-0"
                   @change="toggleSelectDevice(d.id)"
                 />
-                <button class="text-slate-400 hover:text-brand" @click="toggleExpand(d.id)">
+                <button class="text-slate-400 hover:text-brand shrink-0 mt-0.5 sm:mt-0" @click="toggleExpand(d.id)">
                   <ChevronDown v-if="expandedDevices.has(d.id)" class="h-4 w-4" />
                   <ChevronRight v-else class="h-4 w-4" />
                 </button>
                 <span
-                  class="h-2 w-2 rounded-full shrink-0"
+                  class="h-2 w-2 rounded-full shrink-0 mt-1.5 sm:mt-0"
                   :class="
                     !isEffectivelyEnabled(d)
                       ? 'bg-slate-400'
@@ -596,53 +635,53 @@ onMounted(async () => {
                         : 'bg-rose-500'
                   "
                 />
-                <div class="min-w-0">
+                <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-1.5">
                     <span
-                      class="font-semibold truncate"
+                      class="font-semibold truncate max-w-full"
                       :class="!isEffectivelyEnabled(d) ? 'text-slate-400 line-through' : ''"
                     >
                       {{ d.effective_name }}
                     </span>
-                    <span class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-slate-400">
+                    <span class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-slate-400 shrink-0">
                       {{ d.category }}
                     </span>
-                    <span class="font-mono text-[10px] text-slate-400">{{ d.region.toUpperCase() }}</span>
+                    <span class="font-mono text-[10px] text-slate-400 shrink-0">{{ d.region.toUpperCase() }}</span>
                     <span
                       v-if="!d.enabled"
-                      class="rounded bg-slate-500/15 px-1.5 py-0.5 text-[10px] text-slate-400"
+                      class="rounded bg-slate-500/15 px-1.5 py-0.5 text-[10px] text-slate-400 whitespace-nowrap shrink-0"
                     >
                       已禁用
                     </span>
                     <span
                       v-else-if="d.home_enabled === false"
-                      class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500"
+                      class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500 whitespace-nowrap shrink-0"
                     >
                       所属家庭已禁用
                     </span>
                   </div>
-                  <div class="text-[11px] text-slate-400">
+                  <div class="mt-0.5 text-[11px] text-slate-400 break-words">
                     {{ d.home_name || '—' }} / {{ d.room_name || '未分配' }} · {{ d.model }} ·
                     活跃属性 {{ d.active_metrics_count }}/{{ d.total_metrics_count }}
                   </div>
                 </div>
               </div>
 
-              <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-                <template v-if="isEffectivelyEnabled(d)">
+              <div class="flex flex-wrap items-center justify-between lg:justify-end gap-x-3 gap-y-2 w-full lg:w-auto pt-2 lg:pt-0 border-t lg:border-t-0 border-[var(--border-subtle)]/50">
+                <div v-if="isEffectivelyEnabled(d)" class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                   <div class="flex items-center gap-1">
                     <span class="text-slate-400">周期</span>
                     <input
                       :value="d.poll_interval_sec"
                       type="number"
                       min="2"
-                      class="obs-input !w-14 !py-0.5 !text-xs font-mono text-center"
+                      class="obs-input !w-12 sm:!w-14 !py-0.5 !px-1.5 !text-xs font-mono text-center"
                       @change="patchDevice(d, { poll_interval_sec: Number(($event.target as HTMLInputElement).value) })"
                     />
                     <span class="text-slate-400">s</span>
                   </div>
 
-                  <label class="inline-flex items-center gap-1 cursor-pointer">
+                  <label class="inline-flex items-center gap-1 cursor-pointer whitespace-nowrap">
                     <input
                       type="checkbox"
                       :checked="d.poll_enabled"
@@ -652,7 +691,7 @@ onMounted(async () => {
                     采集
                   </label>
 
-                  <label class="inline-flex items-center gap-1 cursor-pointer">
+                  <label class="inline-flex items-center gap-1 cursor-pointer whitespace-nowrap">
                     <input
                       type="checkbox"
                       :checked="d.stats_enabled"
@@ -662,7 +701,7 @@ onMounted(async () => {
                     统计
                   </label>
 
-                  <label class="inline-flex items-center gap-1 cursor-pointer" title="是否计入电费与耗电量核算">
+                  <label class="inline-flex items-center gap-1 cursor-pointer whitespace-nowrap" title="是否计入电费与耗电量核算">
                     <input
                       type="checkbox"
                       :checked="d.billing_enabled"
@@ -671,51 +710,53 @@ onMounted(async () => {
                     />
                     计费
                   </label>
-                </template>
-                <span v-else class="text-[11px] text-slate-400 mr-1">
+                </div>
+                <span v-else class="text-[11px] text-slate-400">
                   {{ !d.enabled ? '已停止采集并在全站隐藏' : '因所属家庭禁用而暂停' }}
                 </span>
 
-                <!-- Device Enable / Disable Segmented Toggle -->
-                <div class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+                <div class="flex items-center gap-2 shrink-0 ml-auto lg:ml-0">
+                  <!-- Device Enable / Disable Segmented Toggle -->
+                  <div class="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
+                    <button
+                      class="rounded-md px-2 py-0.5 whitespace-nowrap transition-colors"
+                      :class="
+                        d.enabled
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium'
+                          : 'text-slate-400 hover:text-[var(--text-primary)]'
+                      "
+                      @click="!d.enabled && patchDevice(d, { enabled: true })"
+                    >
+                      已启用
+                    </button>
+                    <button
+                      class="rounded-md px-2 py-0.5 whitespace-nowrap transition-colors"
+                      :class="
+                        !d.enabled
+                          ? 'bg-slate-500/20 text-slate-600 dark:text-slate-300 font-medium'
+                          : 'text-slate-400 hover:text-[var(--text-primary)]'
+                      "
+                      @click="d.enabled && patchDevice(d, { enabled: false })"
+                    >
+                      已禁用
+                    </button>
+                  </div>
+
                   <button
-                    class="rounded-md px-2 py-0.5 transition-colors"
-                    :class="
-                      d.enabled
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium'
-                        : 'text-slate-400 hover:text-[var(--text-primary)]'
-                    "
-                    @click="!d.enabled && patchDevice(d, { enabled: true })"
+                    v-if="isEffectivelyEnabled(d)"
+                    class="obs-btn !py-1 !px-2.5"
+                    @click="ui.openDeviceDrawer(d.id)"
                   >
-                    已启用
-                  </button>
-                  <button
-                    class="rounded-md px-2 py-0.5 transition-colors"
-                    :class="
-                      !d.enabled
-                        ? 'bg-slate-500/20 text-slate-600 dark:text-slate-300 font-medium'
-                        : 'text-slate-400 hover:text-[var(--text-primary)]'
-                    "
-                    @click="d.enabled && patchDevice(d, { enabled: false })"
-                  >
-                    已禁用
+                    <ExternalLink class="h-3 w-3" /> 快览
                   </button>
                 </div>
-
-                <button
-                  v-if="isEffectivelyEnabled(d)"
-                  class="obs-btn !py-1"
-                  @click="ui.openDeviceDrawer(d.id)"
-                >
-                  <ExternalLink class="h-3 w-3" /> 快览
-                </button>
               </div>
             </div>
 
             <!-- Expanded MIoT Property Tree -->
             <div
               v-if="expandedDevices.has(d.id)"
-              class="border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-8 py-3"
+              class="border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-3 sm:px-8 py-3"
             >
               <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
                 <div
@@ -815,19 +856,19 @@ onMounted(async () => {
       <Teleport to="body">
         <div
           v-if="showGroupModal"
-          class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-2 sm:p-4"
           @click.self="showGroupModal = false"
         >
-          <div class="w-full max-w-lg obs-card shadow-2xl overflow-hidden text-xs">
-            <div class="border-b border-[var(--border-subtle)] px-5 py-3.5 font-semibold text-sm">
+          <div class="w-full max-w-lg obs-card shadow-2xl overflow-hidden text-xs flex flex-col max-h-[92dvh]">
+            <div class="border-b border-[var(--border-subtle)] px-4 sm:px-5 py-3 sm:py-3.5 font-semibold text-sm shrink-0">
               {{ editingGroupId ? '编辑虚拟聚合分组' : '新建虚拟聚合分组' }}
             </div>
-            <div class="p-5 space-y-3 max-h-[70vh] overflow-y-auto">
+            <div class="p-4 sm:p-5 space-y-3 flex-1 overflow-y-auto">
               <div>
                 <label class="mb-1 block font-medium">分组名称</label>
                 <input v-model="groupForm.name" placeholder="例如：书房机柜总功率" class="obs-input !text-xs" />
               </div>
-              <div class="grid grid-cols-3 gap-2">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label class="mb-1 block font-medium">聚合算法</label>
                   <select v-model="groupForm.aggregation" class="obs-input !text-xs">

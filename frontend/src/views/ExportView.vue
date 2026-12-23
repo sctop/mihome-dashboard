@@ -643,8 +643,8 @@ onUnmounted(() => {
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <!-- Left 2/3: Telemetry Export Config -->
-      <div class="obs-card p-5 lg:col-span-2 space-y-4 text-xs">
-        <div class="flex items-center justify-between">
+      <div class="obs-card p-4 sm:p-5 lg:col-span-2 space-y-4 text-xs min-w-0">
+        <div class="flex flex-wrap items-center justify-between gap-1">
           <h2 class="text-sm font-semibold">时序遥测数据导出</h2>
           <span class="text-[11px] text-slate-400">长周期 1m~1d 自动直读连续聚合视图</span>
         </div>
@@ -797,11 +797,11 @@ onUnmounted(() => {
 
                   <button
                     type="button"
-                    class="flex items-center gap-2 min-w-0 text-left"
+                    class="flex flex-col sm:flex-row sm:items-center sm:gap-2 min-w-0 text-left"
                     @click="toggleDeviceExpand(group.device.id)"
                   >
-                    <span class="font-semibold truncate">{{ group.device.effective_name }}</span>
-                    <span class="text-[10px] text-slate-400 truncate">
+                    <span class="font-semibold truncate max-w-full">{{ group.device.effective_name }}</span>
+                    <span class="text-[10px] text-slate-400 truncate max-w-full">
                       {{ group.device.home_name || '未分配家庭' }} / {{ group.device.room_name || '未分配房间' }}
                     </span>
                   </button>
@@ -815,7 +815,7 @@ onUnmounted(() => {
               <!-- Expanded Device Metrics -->
               <div
                 v-if="isDeviceExpanded(group.device.id)"
-                class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 px-7 py-2.5 bg-[var(--bg-surface)]"
+                class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 px-3 sm:px-7 py-2.5 bg-[var(--bg-surface)]"
               >
                 <label
                   v-for="m in group.metrics"
@@ -872,7 +872,7 @@ onUnmounted(() => {
           </div>
 
           <button
-            class="obs-btn-primary !px-5 !py-2"
+            class="obs-btn-primary w-full sm:w-auto !px-5 !py-2"
             :disabled="downloading || Boolean(estimateError)"
             @click="downloadTelemetry"
           >
@@ -883,9 +883,9 @@ onUnmounted(() => {
       </div>
 
       <!-- Right 1/3: Energy & Tariff Reports -->
-      <div class="space-y-4 text-xs">
+      <div class="space-y-4 text-xs min-w-0">
         <!-- Card 1: Hourly / Daily Energy & Cost Detail (NEW) -->
-        <div class="obs-card p-5 space-y-3.5">
+        <div class="obs-card p-4 sm:p-5 space-y-3.5">
           <div class="space-y-1.5">
             <div class="flex items-center gap-2 text-sm font-semibold">
               <Zap class="h-4 w-4 text-brand" />
@@ -936,7 +936,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Card 2: Tariff Bill Summary -->
-        <div class="obs-card p-5 space-y-3.5">
+        <div class="obs-card p-4 sm:p-5 space-y-3.5">
           <div class="space-y-1.5">
             <div class="flex items-center gap-2 text-sm font-semibold">
               <Receipt class="h-4 w-4 text-amber-500" />

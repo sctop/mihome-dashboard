@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, reactive, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { X, ShieldCheck, QrCode, KeyRound, Sparkles, ExternalLink, RefreshCw } from 'lucide-vue-next'
 import { apiFetch } from '@/api/client'
 
@@ -85,7 +85,15 @@ watch(
   },
 )
 
-onUnmounted(clearQrPolling)
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && props.open) emit('close')
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => {
+  clearQrPolling()
+  window.removeEventListener('keydown', onKeydown)
+})
 
 // --- Engine A: Official OAuth2 ---
 async function generateOAuthUrl() {
@@ -298,50 +306,58 @@ async function addDemo() {
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-2 sm:p-4"
       @click.self="emit('close')"
     >
-      <div class="w-full max-w-xl obs-card shadow-2xl overflow-hidden text-xs">
-        <div class="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
-          <h3 class="text-sm font-semibold">绑定小米账号（自动检测中国区 / 国际区）</h3>
-          <button class="obs-btn !p-1" @click="emit('close')">
+      <div class="w-full max-w-xl obs-card shadow-2xl overflow-hidden text-xs flex flex-col max-h-[92dvh]">
+        <div class="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-3 sm:py-3.5 shrink-0">
+          <h3 class="text-sm font-semibold truncate">绑定小米账号（自动检测中国区 / 国际区）</h3>
+          <button class="obs-btn !p-1.5 sm:!p-1 shrink-0" @click="emit('close')">
             <X class="h-4 w-4" />
           </button>
         </div>
 
         <!-- Auth Mode Tabs -->
-        <div class="grid grid-cols-4 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-center">
+        <div class="grid grid-cols-4 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-center shrink-0">
           <button
-            class="flex items-center justify-center gap-1.5 py-2.5 font-medium border-b-2 transition-colors"
+            class="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 px-1 py-2 sm:py-2.5 text-[11px] sm:text-xs font-medium whitespace-nowrap border-b-2 transition-colors"
             :class="tab === 'oauth2' ? 'border-brand text-brand bg-[var(--bg-surface)]' : 'border-transparent text-slate-500'"
             @click="tab = 'oauth2'; clearQrPolling()"
           >
-            <ShieldCheck class="h-3.5 w-3.5" /> 官方 OAuth2
+            <ShieldCheck class="h-3.5 w-3.5 shrink-0" />
+            <span class="hidden sm:inline">官方 OAuth2</span>
+            <span class="sm:hidden">OAuth2</span>
           </button>
           <button
-            class="flex items-center justify-center gap-1.5 py-2.5 font-medium border-b-2 transition-colors"
+            class="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 px-1 py-2 sm:py-2.5 text-[11px] sm:text-xs font-medium whitespace-nowrap border-b-2 transition-colors"
             :class="tab === 'qr' ? 'border-brand text-brand bg-[var(--bg-surface)]' : 'border-transparent text-slate-500'"
             @click="tab = 'qr'"
           >
-            <QrCode class="h-3.5 w-3.5" /> 扫码登录
+            <QrCode class="h-3.5 w-3.5 shrink-0" />
+            <span class="hidden sm:inline">扫码登录</span>
+            <span class="sm:hidden">扫码</span>
           </button>
           <button
-            class="flex items-center justify-center gap-1.5 py-2.5 font-medium border-b-2 transition-colors"
+            class="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 px-1 py-2 sm:py-2.5 text-[11px] sm:text-xs font-medium whitespace-nowrap border-b-2 transition-colors"
             :class="tab === 'password' ? 'border-brand text-brand bg-[var(--bg-surface)]' : 'border-transparent text-slate-500'"
             @click="tab = 'password'; clearQrPolling()"
           >
-            <KeyRound class="h-3.5 w-3.5" /> 密码/验证码
+            <KeyRound class="h-3.5 w-3.5 shrink-0" />
+            <span class="hidden sm:inline">密码/验证码</span>
+            <span class="sm:hidden">密码登录</span>
           </button>
           <button
-            class="flex items-center justify-center gap-1.5 py-2.5 font-medium border-b-2 transition-colors"
+            class="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 px-1 py-2 sm:py-2.5 text-[11px] sm:text-xs font-medium whitespace-nowrap border-b-2 transition-colors"
             :class="tab === 'demo' ? 'border-brand text-brand bg-[var(--bg-surface)]' : 'border-transparent text-slate-500'"
             @click="tab = 'demo'; clearQrPolling()"
           >
-            <Sparkles class="h-3.5 w-3.5" /> 演示模拟
+            <Sparkles class="h-3.5 w-3.5 shrink-0" />
+            <span class="hidden sm:inline">演示模拟</span>
+            <span class="sm:hidden">演示</span>
           </button>
         </div>
 
-        <div class="p-5 space-y-4">
+        <div class="flex-1 overflow-y-auto p-4 sm:p-5 pb-safe space-y-4">
           <div v-if="error" class="rounded-lg bg-rose-500/10 px-3 py-2 text-rose-500">{{ error }}</div>
           <div v-if="infoMsg" class="rounded-lg bg-sky-500/10 px-3 py-2 text-sky-500">{{ infoMsg }}</div>
 
@@ -351,7 +367,7 @@ async function addDemo() {
               <b>推荐首选：</b>复用小米官方 Home Assistant (`ha_xiaomi_home`) OAuth2 授权体系与云端 MQTT 实时推送，风控风险最低，授权后系统会自动探测中国区与国际区全部家庭设备。
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="mb-1 block font-medium">账号备注名</label>
                 <input v-model="oauth.label" class="obs-input !text-xs" />
@@ -389,17 +405,17 @@ async function addDemo() {
               />
             </div>
 
-            <div class="flex items-center justify-between">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <label class="inline-flex items-center gap-1.5 cursor-pointer">
-                <input v-model="oauth.mqtt_enabled" type="checkbox" class="accent-brand" />
-                启用官方云端 MQTT 实时属性变化推送
+                <input v-model="oauth.mqtt_enabled" type="checkbox" class="accent-brand shrink-0" />
+                <span>启用官方云端 MQTT 实时属性变化推送</span>
               </label>
-              <button class="text-slate-400 hover:text-brand" @click="oauth.showAdvanced = !oauth.showAdvanced">
+              <button class="text-slate-400 hover:text-brand whitespace-nowrap" @click="oauth.showAdvanced = !oauth.showAdvanced">
                 {{ oauth.showAdvanced ? '隐藏高级参数' : '自定义 OAuth 参数' }}
               </button>
             </div>
 
-            <div v-if="oauth.showAdvanced" class="grid grid-cols-2 gap-2 pt-1">
+            <div v-if="oauth.showAdvanced" class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
               <input v-model="oauth.client_id" placeholder="client_id" class="obs-input !text-xs font-mono" />
               <input v-model="oauth.redirect_uri" placeholder="redirect_uri" class="obs-input !text-xs font-mono" />
             </div>
@@ -490,7 +506,7 @@ async function addDemo() {
             <template v-else-if="pwd.step === 'verify'">
               <div class="space-y-3">
                 <div class="font-medium">请选择安全验证方式：</div>
-                <div class="flex gap-2">
+                <div class="flex flex-wrap gap-2">
                   <button
                     v-for="opt in pwd.verify_options"
                     :key="opt.channel"
