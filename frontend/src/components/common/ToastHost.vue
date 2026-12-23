@@ -37,7 +37,7 @@ function toneClasses(type: ToastType) {
 <template>
   <Teleport to="body">
     <div
-      class="pointer-events-none fixed bottom-5 right-5 z-[90] flex w-[calc(100vw-2.5rem)] max-w-sm flex-col gap-2"
+      class="pointer-events-none fixed bottom-[4.75rem] left-3 right-3 sm:left-auto sm:right-5 md:bottom-5 z-[90] flex sm:w-[calc(100vw-2.5rem)] max-w-sm flex-col gap-2 mx-auto sm:mx-0"
       role="region"
       aria-label="操作提示"
       aria-live="polite"

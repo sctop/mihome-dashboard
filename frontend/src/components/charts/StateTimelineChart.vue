@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import * as echarts from 'echarts/core'
 import EChartBox from './EChartBox.vue'
 import { useUiStore } from '@/stores/ui'
+import { useViewport } from '@/composables/useViewport'
 
 export interface TimelineTrack {
   metric_id: number
@@ -40,15 +41,20 @@ const emit = defineEmits<{
 }>()
 
 const ui = useUiStore()
+const { isCompact, isNarrow } = useViewport()
 const boxRef = ref<InstanceType<typeof EChartBox> | null>(null)
 
 const option = computed(() => {
   const dark = ui.isDark
+  const compact = isCompact.value
+  const narrow = isNarrow.value
   const textColor = dark ? '#94A3B8' : '#64748B'
   const gridColor = dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.07)'
 
-  const categories = props.tracks.map(
-    (t) => `${t.device_name} · ${t.metric_name} (${t.active_pct}%)`,
+  const categories = props.tracks.map((t) =>
+    compact
+      ? `${t.device_name}\n${t.active_pct}% · ${t.metric_name}`
+      : `${t.device_name} · ${t.metric_name} (${t.active_pct}%)`,
   )
   const data: any[] = []
 
@@ -75,9 +81,10 @@ const option = computed(() => {
 
   return {
     tooltip: {
+      confine: true,
       backgroundColor: dark ? '#1A202E' : '#FFFFFF',
       borderColor: dark ? '#2A3448' : '#E2E8F0',
-      textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: 12 },
+      textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: compact ? 11 : 12 },
       formatter: (params: any) => {
         const v = params.value
         const track = props.tracks[v[0]]
@@ -90,18 +97,37 @@ const option = computed(() => {
           <div style="font-size:11px;opacity:.75">活跃占比 ${track?.active_pct ?? 0}% · 切换 ${track?.transitions ?? 0} 次（点击查看设备）</div>`
       },
     },
-    grid: { left: 10, right: 16, top: 10, bottom: props.showZoom ? 34 : 22, containLabel: true },
+    grid: {
+      left: compact ? 4 : 10,
+      right: compact ? 10 : 16,
+      top: 10,
+      bottom: props.showZoom ? (compact ? 38 : 34) : 22,
+      containLabel: true,
+    },
     xAxis: {
       type: 'time',
       min: props.start ? new Date(props.start).getTime() : undefined,
       max: props.end ? new Date(props.end).getTime() : undefined,
-      axisLabel: { color: textColor, fontSize: 11 },
+      splitNumber: narrow ? 3 : compact ? 4 : 6,
+      axisLabel: {
+        color: textColor,
+        fontSize: compact ? 10 : 11,
+        hideOverlap: true,
+        alignMinLabel: 'left',
+        alignMaxLabel: 'right',
+      },
       splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
     },
     yAxis: {
       type: 'category',
       data: categories,
-      axisLabel: { color: textColor, fontSize: 11, width: 165, overflow: 'truncate' },
+      axisLabel: {
+        color: textColor,
+        fontSize: compact ? 10 : 11,
+        lineHeight: compact ? 13 : 16,
+        width: narrow ? 96 : compact ? 112 : 165,
+        overflow: 'truncate',
+      },
       axisLine: { lineStyle: { color: gridColor } },
     },
     dataZoom: props.showZoom
@@ -109,8 +135,9 @@ const option = computed(() => {
           { type: 'inside', xAxisIndex: 0 },
           {
             type: 'slider',
-            height: 14,
+            height: compact ? 16 : 14,
             bottom: 4,
+            showDetail: !narrow,
             borderColor: 'transparent',
             backgroundColor: dark ? '#1A202E' : '#F1F5F9',
             fillerColor: 'rgba(16,185,129,0.20)',

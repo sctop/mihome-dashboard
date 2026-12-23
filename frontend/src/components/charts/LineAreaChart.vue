@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import EChartBox from './EChartBox.vue'
 import { useUiStore } from '@/stores/ui'
+import { useViewport } from '@/composables/useViewport'
 import type { TimeseriesSeries } from '@/types/api'
 
 const props = withDefaults(
@@ -37,6 +38,7 @@ const props = withDefaults(
 )
 
 const ui = useUiStore()
+const { isCompact, isNarrow } = useViewport()
 const boxRef = ref<InstanceType<typeof EChartBox> | null>(null)
 
 const PALETTE = [
@@ -52,12 +54,28 @@ const PALETTE = [
 
 const option = computed(() => {
   const dark = ui.isDark
+  const compact = isCompact.value
+  const narrow = isNarrow.value
   const textColor = dark ? '#94A3B8' : '#64748B'
   const gridColor = dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.07)'
+  const fontSize = compact ? 10 : 11
 
   // Detect distinct units when dualAxis is enabled
   const uniqueUnits = Array.from(new Set(props.series.map((s) => s.unit || ''))).slice(0, 2)
   const useDual = props.dualAxis && !props.stacked && uniqueUnits.length === 2
+  const hasAnyUnit = uniqueUnits.some((u) => Boolean(u))
+
+  // On compact viewports, if all series share the same "DeviceName · " prefix, trim it in legend to avoid truncation
+  let sharedPrefix = ''
+  if (compact && props.series.length > 1) {
+    const prefixes = props.series.map((s) => {
+      const idx = s.name.indexOf(' · ')
+      return idx > 0 ? s.name.slice(0, idx + 3) : ''
+    })
+    if (prefixes[0] && prefixes.every((p) => p === prefixes[0])) {
+      sharedPrefix = prefixes[0]
+    }
+  }
 
   const minOpt = props.yMin !== null && props.yMin !== undefined && !Number.isNaN(Number(props.yMin))
     ? Number(props.yMin)
@@ -70,21 +88,23 @@ const option = computed(() => {
     ? uniqueUnits.map((u, idx) => ({
         type: 'value',
         name: u,
+        nameGap: compact ? 10 : 12,
         min: idx === 0 ? minOpt : undefined,
         max: idx === 0 ? maxOpt : undefined,
-        nameTextStyle: { color: textColor, fontSize: 11 },
+        nameTextStyle: { color: textColor, fontSize, align: idx === 0 ? 'left' : 'right' },
         position: idx === 0 ? 'left' : 'right',
-        axisLabel: { color: textColor, fontSize: 11 },
+        axisLabel: { color: textColor, fontSize },
         splitLine: { show: idx === 0, lineStyle: { color: gridColor, type: 'dashed' } },
       }))
     : [
         {
           type: 'value',
           name: uniqueUnits[0] || '',
+          nameGap: compact ? 10 : 12,
           min: minOpt,
           max: maxOpt,
-          nameTextStyle: { color: textColor, fontSize: 11 },
-          axisLabel: { color: textColor, fontSize: 11 },
+          nameTextStyle: { color: textColor, fontSize, align: 'left' },
+          axisLabel: { color: textColor, fontSize },
           splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
         },
       ]
@@ -107,7 +127,7 @@ const option = computed(() => {
         type: 'average',
         name: '均值',
         lineStyle: { color, type: 'dotted', width: 1.2 },
-        label: { formatter: '{c}', fontSize: 10, color },
+        label: { formatter: '均 {c}', position: 'insideEndTop', fontSize: 10, color },
       })
     }
     if (hasThreshold && idx === 0) {
@@ -176,31 +196,47 @@ const option = computed(() => {
     animationDuration: 260,
     tooltip: {
       trigger: 'axis',
+      confine: true,
       backgroundColor: dark ? '#1A202E' : '#FFFFFF',
       borderColor: dark ? '#2A3448' : '#E2E8F0',
-      textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: 12 },
+      textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: compact ? 11 : 12 },
       axisPointer: { type: 'cross', lineStyle: { color: '#FF6900', width: 1, type: 'dashed' } },
     },
     legend: {
       type: 'scroll',
       top: 0,
       left: 0,
-      textStyle: { color: textColor, fontSize: 11 },
+      right: 0,
+      formatter: (name: string) =>
+        sharedPrefix && name.startsWith(sharedPrefix) ? name.slice(sharedPrefix.length) : name,
+      textStyle: { color: textColor, fontSize },
+      pageTextStyle: { color: textColor, fontSize: 10 },
+      pageIconSize: 11,
+      pageButtonGap: 4,
+      pageButtonItemGap: 3,
       icon: 'roundRect',
       itemWidth: 10,
       itemHeight: 3,
+      itemGap: compact ? 8 : 12,
     },
     grid: {
-      left: 10,
-      right: useDual ? 16 : 12,
-      top: 34,
-      bottom: props.showZoom ? 34 : 12,
+      left: compact ? 4 : 10,
+      right: useDual ? (compact ? 12 : 16) : compact ? 18 : 16,
+      top: hasAnyUnit ? (compact ? 54 : 50) : compact ? 34 : 32,
+      bottom: props.showZoom ? (compact ? 38 : 34) : 10,
       containLabel: true,
     },
     xAxis: {
       type: 'time',
+      splitNumber: narrow ? 4 : compact ? 5 : 7,
       axisLine: { lineStyle: { color: gridColor } },
-      axisLabel: { color: textColor, fontSize: 11 },
+      axisLabel: {
+        color: textColor,
+        fontSize,
+        hideOverlap: true,
+        alignMinLabel: 'left',
+        alignMaxLabel: 'right',
+      },
       splitLine: { show: false },
     },
     yAxis,
@@ -209,8 +245,9 @@ const option = computed(() => {
           { type: 'inside', xAxisIndex: 0 },
           {
             type: 'slider',
-            height: 16,
+            height: compact ? 18 : 16,
             bottom: 4,
+            showDetail: !narrow,
             borderColor: 'transparent',
             backgroundColor: dark ? '#1A202E' : '#F1F5F9',
             fillerColor: 'rgba(255,105,0,0.18)',

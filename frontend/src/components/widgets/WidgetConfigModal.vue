@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import { apiFetch } from '@/api/client'
 import { useRealtimeStore } from '@/stores/realtime'
@@ -450,56 +450,65 @@ function submit() {
   }
   emit('save', widget)
 }
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && props.open) emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
   <Teleport to="body">
     <div
       v-if="open"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-4"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-2 sm:p-4"
       @click.self="emit('close')"
     >
-      <div class="w-full max-w-2xl obs-card shadow-2xl overflow-hidden flex flex-col max-h-[86vh]">
+      <div class="w-full max-w-2xl obs-card shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[86vh]">
         <!-- Header -->
-        <div class="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5 shrink-0">
-          <h3 class="text-sm font-semibold">
+        <div class="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 sm:px-5 py-3 sm:py-3.5 shrink-0">
+          <h3 class="text-sm font-semibold truncate">
             {{ editingWidget ? '编辑看板组件配置' : '添加新组件到画布' }}
           </h3>
-          <button class="obs-btn !p-1" @click="emit('close')">
+          <button class="obs-btn !p-1.5 sm:!p-1 shrink-0" @click="emit('close')">
             <X class="h-4 w-4" />
           </button>
         </div>
 
         <!-- 3-Tab Switcher -->
-        <div class="flex gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 px-5 py-2 text-xs shrink-0">
+        <div class="flex gap-1 overflow-x-auto no-scrollbar border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 px-3 sm:px-5 py-2 text-xs shrink-0">
           <button
             type="button"
-            class="rounded-md px-3 py-1 font-medium transition-colors"
+            class="rounded-md px-2.5 sm:px-3 py-1.5 sm:py-1 font-medium whitespace-nowrap shrink-0 transition-colors"
             :class="activeTab === 'basic' ? 'bg-brand text-white' : 'text-slate-500 hover:text-[var(--text-primary)]'"
             @click="activeTab = 'basic'"
           >
-            1. 基础与作用域
+            <span class="hidden sm:inline">1. 基础与作用域</span>
+            <span class="sm:hidden">1. 基础与范围</span>
           </button>
           <button
             type="button"
-            class="rounded-md px-3 py-1 font-medium transition-colors"
+            class="rounded-md px-2.5 sm:px-3 py-1.5 sm:py-1 font-medium whitespace-nowrap shrink-0 transition-colors"
             :class="activeTab === 'source' ? 'bg-brand text-white' : 'text-slate-500 hover:text-[var(--text-primary)]'"
             @click="activeTab = 'source'"
           >
-            2. 数据源筛选
+            <span class="hidden sm:inline">2. 数据源筛选</span>
+            <span class="sm:hidden">2. 数据源</span>
           </button>
           <button
             type="button"
-            class="rounded-md px-3 py-1 font-medium transition-colors"
+            class="rounded-md px-2.5 sm:px-3 py-1.5 sm:py-1 font-medium whitespace-nowrap shrink-0 transition-colors"
             :class="activeTab === 'style' ? 'bg-brand text-white' : 'text-slate-500 hover:text-[var(--text-primary)]'"
             @click="activeTab = 'style'"
           >
-            3. 样式与高级选项
+            <span class="hidden sm:inline">3. 样式与高级选项</span>
+            <span class="sm:hidden">3. 样式选项</span>
           </button>
         </div>
 
         <!-- Body -->
-        <div class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+        <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
           <!-- TAB 1: Basic & Per-Widget Scope Override -->
           <template v-if="activeTab === 'basic'">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -789,14 +798,14 @@ function submit() {
             <template v-else-if="form.type === 'state_timeline'">
               <div class="rounded-lg border border-brand/25 bg-brand/5 p-3 space-y-2">
                 <label class="block font-medium text-brand">功率阈值虚拟运行状态（可选）</label>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   <input
                     v-model="form.power_threshold_w"
                     type="number"
                     min="0.1"
                     step="1"
                     placeholder="留空不启用，如填 10"
-                    class="obs-input !w-44 !text-xs font-mono"
+                    class="obs-input w-full sm:!w-44 !text-xs font-mono"
                   />
                   <span class="text-slate-400">W（功率 ≥ 阈值自动生成“负载运行中”轨道，适合常通电插座）</span>
                 </div>
@@ -946,7 +955,7 @@ function submit() {
                 </div>
               </div>
 
-              <div class="grid grid-cols-2 gap-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label class="mb-1 block font-medium">警告阈值（超限变琥珀色，留空关闭）</label>
                   <input v-model="form.warn_threshold" type="number" step="0.1" placeholder="如 1500" class="obs-input !text-xs font-mono" />
@@ -969,7 +978,7 @@ function submit() {
                     min="1"
                     step="10"
                     placeholder="例如 200（元）"
-                    class="obs-input !w-48 !text-xs font-mono"
+                    class="obs-input w-full sm:!w-48 !text-xs font-mono"
                   />
                 </div>
                 <div class="flex flex-wrap gap-4">
@@ -1066,7 +1075,7 @@ function submit() {
 
             <!-- 5. Share Donut Style -->
             <template v-else-if="form.type === 'share_donut'">
-              <div class="grid grid-cols-2 gap-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label class="mb-1 block font-medium">图表展示形态</label>
                   <select v-model="form.chart_style" class="obs-input !text-xs">
@@ -1167,7 +1176,7 @@ function submit() {
 
             <!-- 9. Device Quick Grid Style -->
             <template v-else-if="form.type === 'device_quick_grid'">
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label class="mb-1 block font-medium">最大展示设备数</label>
                   <input v-model.number="form.max_items" type="number" min="1" max="60" class="obs-input !text-xs font-mono" />
@@ -1223,7 +1232,7 @@ function submit() {
         </div>
 
         <!-- Footer -->
-        <div class="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-5 py-3 shrink-0">
+        <div class="flex justify-end gap-2 border-t border-[var(--border-subtle)] px-4 sm:px-5 py-3 pb-safe shrink-0">
           <button class="obs-btn" @click="emit('close')">{{ $t('app.cancel') }}</button>
           <button class="obs-btn-primary" @click="submit">{{ $t('app.save') }}</button>
         </div>

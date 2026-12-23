@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import EChartBox from './EChartBox.vue'
 import { useUiStore } from '@/stores/ui'
+import { useViewport } from '@/composables/useViewport'
 
 const props = withDefaults(
   defineProps<{
@@ -29,11 +30,14 @@ const props = withDefaults(
 )
 
 const ui = useUiStore()
+const { isCompact } = useViewport()
 const boxRef = ref<InstanceType<typeof EChartBox> | null>(null)
 const COLORS = ['#FF6900', '#0EA5E9', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6', '#64748B']
 
 const option = computed(() => {
   const dark = ui.isDark
+  const compact = isCompact.value
+  const fontSize = compact ? 10 : 11
   const textColor = dark ? '#94A3B8' : '#64748B'
   const gridColor = dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.07)'
 
@@ -146,8 +150,9 @@ const option = computed(() => {
           {
             type: 'value',
             name: props.currencySymbol,
-            nameTextStyle: { color: textColor, fontSize: 11 },
-            axisLabel: { color: textColor, fontSize: 11 },
+            nameGap: compact ? 10 : 12,
+            nameTextStyle: { color: textColor, fontSize, align: 'left' },
+            axisLabel: { color: textColor, fontSize },
             splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
           },
         ]
@@ -156,8 +161,9 @@ const option = computed(() => {
             {
               type: 'value',
               name: 'kWh',
-              nameTextStyle: { color: textColor, fontSize: 11 },
-              axisLabel: { color: textColor, fontSize: 11 },
+              nameGap: compact ? 10 : 12,
+              nameTextStyle: { color: textColor, fontSize, align: 'left' },
+              axisLabel: { color: textColor, fontSize },
               splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
             },
           ]
@@ -165,15 +171,17 @@ const option = computed(() => {
             {
               type: 'value',
               name: 'kWh',
-              nameTextStyle: { color: textColor, fontSize: 11 },
-              axisLabel: { color: textColor, fontSize: 11 },
+              nameGap: compact ? 10 : 12,
+              nameTextStyle: { color: textColor, fontSize, align: 'left' },
+              axisLabel: { color: textColor, fontSize },
               splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
             },
             {
               type: 'value',
               name: props.currencySymbol,
-              nameTextStyle: { color: textColor, fontSize: 11 },
-              axisLabel: { color: textColor, fontSize: 11 },
+              nameGap: compact ? 10 : 12,
+              nameTextStyle: { color: textColor, fontSize, align: 'right', padding: [0, 2, 0, 0] },
+              axisLabel: { color: textColor, fontSize, margin: compact ? 4 : 8 },
               splitLine: { show: false },
             },
           ]
@@ -181,24 +189,35 @@ const option = computed(() => {
   return {
     tooltip: {
       trigger: 'axis',
+      confine: true,
       axisPointer: { type: 'shadow' },
       backgroundColor: dark ? '#1A202E' : '#FFFFFF',
       borderColor: dark ? '#2A3448' : '#E2E8F0',
-      textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: 12 },
+      textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: compact ? 11 : 12 },
     },
     legend: {
       type: 'scroll',
       top: 0,
       left: 0,
-      textStyle: { color: textColor, fontSize: 11 },
+      right: 0,
+      textStyle: { color: textColor, fontSize },
+      pageTextStyle: { color: textColor, fontSize: 10 },
+      pageIconSize: 11,
       itemWidth: 10,
       itemHeight: 10,
+      itemGap: compact ? 8 : 12,
     },
-    grid: { left: 8, right: 12, top: 34, bottom: 10, containLabel: true },
+    grid: {
+      left: compact ? 6 : 8,
+      right: mode === 'both' ? (compact ? 14 : 14) : compact ? 10 : 12,
+      top: compact ? 54 : 50,
+      bottom: 8,
+      containLabel: true,
+    },
     xAxis: {
       type: 'category',
       data: props.buckets,
-      axisLabel: { color: textColor, fontSize: 11 },
+      axisLabel: { color: textColor, fontSize, hideOverlap: true },
       axisLine: { lineStyle: { color: gridColor } },
     },
     yAxis,

@@ -33,6 +33,13 @@
 }
 
 @layer base {
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
@@ -42,6 +49,21 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 .obs-card {
@@ -56,7 +78,7 @@
 }
 
 .obs-btn {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors;
   border-color: var(--border-subtle);
   background-color: var(--bg-surface);
   color: var(--text-primary);
@@ -67,11 +89,11 @@
 }
 
 .obs-btn-primary {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium text-white transition-colors bg-brand hover:bg-brand-600 disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium whitespace-nowrap text-white transition-colors bg-brand hover:bg-brand-600 disabled:opacity-50;
 }
 
 .obs-input {
-  @apply w-full rounded-lg border px-3 py-1.5 text-sm outline-none transition-colors;
+  @apply w-full min-w-0 rounded-lg border px-3 py-1.5 text-sm outline-none transition-colors;
   border-color: var(--border-subtle);
   background-color: var(--bg-surface);
   color: var(--text-primary);

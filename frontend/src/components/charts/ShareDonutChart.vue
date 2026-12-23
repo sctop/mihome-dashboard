@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import EChartBox from './EChartBox.vue'
 import { useUiStore } from '@/stores/ui'
+import { useViewport } from '@/composables/useViewport'
 
 export interface ShareChartItem {
   name: string
@@ -35,11 +36,21 @@ const emit = defineEmits<{
 }>()
 
 const ui = useUiStore()
+const { isCompact, isNarrow } = useViewport()
 const boxRef = ref<InstanceType<typeof EChartBox> | null>(null)
 const COLORS = ['#FF6900', '#0EA5E9', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6', '#64748B']
 
+function fmtCompactVal(v: number): string {
+  const n = Number(v || 0)
+  if (Math.abs(n) >= 100) return n.toFixed(1)
+  if (Math.abs(n) >= 10) return n.toFixed(2)
+  return Number(n.toFixed(2)).toString()
+}
+
 const option = computed(() => {
   const dark = ui.isDark
+  const compact = isCompact.value
+  const narrow = isNarrow.value
   const textColor = dark ? '#94A3B8' : '#64748B'
   const gridColor = dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.07)'
   const total = props.items.reduce((acc, i) => acc + (i.value || 0), 0)
@@ -49,10 +60,11 @@ const option = computed(() => {
     return {
       tooltip: {
         trigger: 'axis',
+        confine: true,
         axisPointer: { type: 'shadow' },
         backgroundColor: dark ? '#1A202E' : '#FFFFFF',
         borderColor: dark ? '#2A3448' : '#E2E8F0',
-        textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: 12 },
+        textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: compact ? 11 : 12 },
         formatter: (params: any) => {
           const p = Array.isArray(params) ? params[0] : params
           const item = rev[p.dataIndex]
@@ -60,16 +72,28 @@ const option = computed(() => {
           return `${item.name}: <b>${item.value} ${props.unit}</b> (${item.pct ?? 0}%)`
         },
       },
-      grid: { left: 8, right: 48, top: 10, bottom: 10, containLabel: true },
+      grid: {
+        left: compact ? 4 : 8,
+        right: narrow ? 78 : compact ? 84 : 88,
+        top: 10,
+        bottom: 10,
+        containLabel: true,
+      },
       xAxis: {
         type: 'value',
-        axisLabel: { color: textColor, fontSize: 10 },
+        splitNumber: narrow ? 3 : 4,
+        axisLabel: { color: textColor, fontSize: 10, hideOverlap: true },
         splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
       },
       yAxis: {
         type: 'category',
         data: rev.map((i) => i.name),
-        axisLabel: { color: textColor, fontSize: 11, width: 95, overflow: 'truncate' },
+        axisLabel: {
+          color: textColor,
+          fontSize: compact ? 10 : 11,
+          width: narrow ? 68 : compact ? 82 : 95,
+          overflow: 'truncate',
+        },
         axisLine: { lineStyle: { color: gridColor } },
       },
       series: [
@@ -87,11 +111,12 @@ const option = computed(() => {
           label: {
             show: true,
             position: 'right',
+            distance: 4,
             color: textColor,
             fontSize: 10,
             formatter: (p: any) => {
               const item = rev[p.dataIndex]
-              return item ? `${item.value} (${item.pct ?? 0}%)` : ''
+              return item ? `${fmtCompactVal(item.value)} (${item.pct ?? 0}%)` : ''
             },
           },
         },
@@ -104,16 +129,20 @@ const option = computed(() => {
     color: COLORS,
     tooltip: {
       trigger: 'item',
+      confine: true,
       backgroundColor: dark ? '#1A202E' : '#FFFFFF',
       borderColor: dark ? '#2A3448' : '#E2E8F0',
-      textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: 12 },
+      textStyle: { color: dark ? '#F1F5F9' : '#0F172A', fontSize: compact ? 11 : 12 },
       formatter: `{b}: <b>{c} ${props.unit}</b> ({d}%)`,
     },
     legend: {
       type: 'scroll',
       orient: 'horizontal',
+      left: 'center',
       bottom: 0,
-      textStyle: { color: textColor, fontSize: 11 },
+      textStyle: { color: textColor, fontSize: compact ? 10 : 11 },
+      pageTextStyle: { color: textColor, fontSize: 10 },
+      pageIconSize: 11,
       itemWidth: 10,
       itemHeight: 10,
     },
@@ -126,16 +155,16 @@ const option = computed(() => {
           top: '38%',
           textStyle: {
             color: dark ? '#F1F5F9' : '#0F172A',
-            fontSize: 18,
+            fontSize: compact ? 16 : 18,
             fontWeight: 600,
             fontFamily: 'JetBrains Mono, monospace',
           },
-          subtextStyle: { color: textColor, fontSize: 11 },
+          subtextStyle: { color: textColor, fontSize: compact ? 10 : 11 },
         },
     series: [
       {
         type: 'pie',
-        radius: isPie ? '68%' : ['54%', '74%'],
+        radius: isPie ? '66%' : ['52%', '72%'],
         center: ['50%', '45%'],
         avoidLabelOverlap: true,
         itemStyle: {

@@ -16,6 +16,8 @@ import {
   CopyPlus,
   Database,
   AlertTriangle,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-vue-next'
 import { apiFetch, buildQuery } from '@/api/client'
 import { useFilterStore } from '@/stores/filters'
@@ -40,12 +42,17 @@ const props = defineProps<{
   widget: DashboardWidget
   editMode: boolean
   overviewSummary: any
+  mobileStack?: boolean
+  canMoveUp?: boolean
+  canMoveDown?: boolean
 }>()
 
 const emit = defineEmits<{
   configure: [widget: DashboardWidget]
   duplicate: [widget: DashboardWidget]
   remove: [id: string]
+  moveUp: []
+  moveDown: []
 }>()
 
 const filters = useFilterStore()
@@ -415,6 +422,11 @@ const filteredGridDevices = computed(() => {
   return list.slice(0, maxItems)
 })
 
+const mobileTimelineHeightPx = computed(() => {
+  const count = timelineData.value?.tracks?.length || 0
+  return Math.max(200, Math.min(480, count * 44 + 86))
+})
+
 const gridColumnsClass = computed(() => {
   const cols = cfg.value.grid_columns || 'auto'
   if (cols === '2') return 'grid-cols-1 sm:grid-cols-2'
@@ -706,15 +718,23 @@ watch(
   },
 )
 
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && fullscreenOpen.value) {
+    fullscreenOpen.value = false
+  }
+}
+
 onMounted(() => {
   fetchData()
   tickTimer = setInterval(() => {
     nowTick.value = Date.now()
   }, 5000)
+  window.addEventListener('keydown', onKeydown)
 })
 
 onUnmounted(() => {
   if (tickTimer) clearInterval(tickTimer)
+  window.removeEventListener('keydown', onKeydown)
 })
 
 // ---------------- Interactive Drill-Downs ----------------
@@ -780,14 +800,18 @@ async function handleCopyImage(fromFullscreen = false) {
 </script>
 
 <template>
-  <div ref="cardRootRef" class="obs-card flex h-full w-full flex-col overflow-hidden">
+  <div
+    ref="cardRootRef"
+    class="obs-card flex w-full flex-col overflow-hidden"
+    :class="mobileStack ? 'h-auto' : 'h-full'"
+  >
     <!-- Widget Header -->
     <div
-      class="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)]/70 px-3.5 py-2 shrink-0"
-      :class="editMode ? 'widget-drag-handle cursor-move bg-brand/5' : ''"
+      class="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)]/70 px-3 sm:px-3.5 py-2 shrink-0"
+      :class="editMode ? (mobileStack ? 'bg-brand/5' : 'widget-drag-handle cursor-move bg-brand/5') : ''"
     >
       <div class="flex items-center gap-1.5 min-w-0">
-        <GripHorizontal v-if="editMode" class="h-3.5 w-3.5 text-brand shrink-0" />
+        <GripHorizontal v-if="editMode && !mobileStack" class="h-3.5 w-3.5 text-brand shrink-0" />
         <span class="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
           {{ widget.title }}
         </span>
@@ -803,14 +827,14 @@ async function handleCopyImage(fromFullscreen = false) {
       <div class="flex items-center gap-0.5 shrink-0" data-no-capture="true">
         <template v-if="!editMode">
           <button
-            class="rounded p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
+            class="rounded p-1.5 sm:p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
             title="刷新此组件"
             @click="fetchData(false)"
           >
             <RefreshCw class="h-3.5 w-3.5" :class="loading ? 'animate-spin text-brand' : ''" />
           </button>
           <button
-            class="rounded p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
+            class="hidden sm:inline-flex rounded p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
             title="复制组件图片到剪贴板"
             :disabled="capturing"
             @click="handleCopyImage(false)"
@@ -818,7 +842,7 @@ async function handleCopyImage(fromFullscreen = false) {
             <Copy class="h-3.5 w-3.5" />
           </button>
           <button
-            class="rounded p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
+            class="rounded p-1.5 sm:p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
             title="保存组件图片 (PNG)"
             :disabled="capturing"
             @click="handleSavePng(false)"
@@ -826,7 +850,7 @@ async function handleCopyImage(fromFullscreen = false) {
             <ImageDown class="h-3.5 w-3.5" />
           </button>
           <button
-            class="rounded p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
+            class="rounded p-1.5 sm:p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
             title="全屏放大查看"
             @click="fullscreenOpen = true"
           >
@@ -835,22 +859,40 @@ async function handleCopyImage(fromFullscreen = false) {
         </template>
 
         <template v-else>
+          <template v-if="mobileStack">
+            <button
+              class="rounded p-1.5 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand disabled:opacity-30"
+              title="上移组件"
+              :disabled="!canMoveUp"
+              @click="emit('moveUp')"
+            >
+              <ArrowUp class="h-3.5 w-3.5" />
+            </button>
+            <button
+              class="rounded p-1.5 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand disabled:opacity-30"
+              title="下移组件"
+              :disabled="!canMoveDown"
+              @click="emit('moveDown')"
+            >
+              <ArrowDown class="h-3.5 w-3.5" />
+            </button>
+          </template>
           <button
-            class="rounded p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
+            class="rounded p-1.5 sm:p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
             title="复制此组件"
             @click="emit('duplicate', widget)"
           >
             <CopyPlus class="h-3.5 w-3.5" />
           </button>
           <button
-            class="rounded p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
+            class="rounded p-1.5 sm:p-1 text-slate-400 hover:bg-[var(--bg-elevated)] hover:text-brand"
             title="配置组件"
             @click="emit('configure', widget)"
           >
             <Settings2 class="h-3.5 w-3.5" />
           </button>
           <button
-            class="rounded p-1 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500"
+            class="rounded p-1.5 sm:p-1 text-slate-400 hover:bg-rose-500/10 hover:text-rose-500"
             title="移除组件"
             @click="emit('remove', widget.i)"
           >
@@ -863,7 +905,7 @@ async function handleCopyImage(fromFullscreen = false) {
     <!-- Widget Body -->
     <div class="flex-1 min-h-0 p-3 overflow-hidden flex flex-col">
       <!-- 1. KPI Metric -->
-      <div v-if="widget.type === 'kpi_metric'" class="flex h-full flex-col justify-between gap-1">
+      <div v-if="widget.type === 'kpi_metric'" class="flex h-full flex-col justify-between gap-2">
         <div class="flex items-start justify-between gap-2">
           <div class="flex items-baseline gap-1.5 min-w-0">
             <span
@@ -893,7 +935,7 @@ async function handleCopyImage(fromFullscreen = false) {
       </div>
 
       <!-- 2. Tariff Cost Summary -->
-      <div v-else-if="widget.type === 'tariff_cost'" class="flex h-full flex-col justify-between gap-1">
+      <div v-else-if="widget.type === 'tariff_cost'" class="flex h-full flex-col justify-between gap-2">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-baseline gap-1.5 flex-wrap">
@@ -938,16 +980,18 @@ async function handleCopyImage(fromFullscreen = false) {
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400 font-mono tabular-nums">
-          <span>
+        <div class="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[10px] sm:text-[11px] text-slate-400 font-mono tabular-nums pt-0.5">
+          <span class="whitespace-nowrap">
             {{ tariffViewData.secondaryLabel }} {{ tariffViewData.secondaryKwh.toFixed(1) }}kWh ({{ tariffViewData.cur }}{{ tariffViewData.secondaryCost.toFixed(1) }})
           </span>
-          <span v-if="cfg.show_projection !== false && effOverview?.month_projected_cost" class="text-amber-500/90">
-            预计月末 {{ tariffViewData.cur }}{{ Number(effOverview.month_projected_cost).toFixed(0) }}
-          </span>
-          <span v-if="cfg.show_tier !== false && effOverview?.tier_label" class="rounded bg-[var(--bg-elevated)] px-1 py-0.5">
-            {{ effOverview.tier_label }}<template v-if="effOverview.tier_next_remaining_kwh != null"> 剩{{ effOverview.tier_next_remaining_kwh }}度</template>
-          </span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span v-if="cfg.show_projection !== false && effOverview?.month_projected_cost" class="text-amber-500/90 whitespace-nowrap">
+              预计月末 {{ tariffViewData.cur }}{{ Number(effOverview.month_projected_cost).toFixed(0) }}
+            </span>
+            <span v-if="cfg.show_tier !== false && effOverview?.tier_label" class="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 whitespace-nowrap">
+              {{ effOverview.tier_label }}<template v-if="effOverview.tier_next_remaining_kwh != null"> 剩{{ effOverview.tier_next_remaining_kwh }}度</template>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -1019,7 +1063,7 @@ async function handleCopyImage(fromFullscreen = false) {
 
       <!-- 4. Realtime Line/Area Chart -->
       <div v-else-if="widget.type === 'realtime_line'" class="flex flex-1 min-h-0 flex-col gap-1.5">
-        <div class="flex-1 min-h-0">
+        <div :class="mobileStack ? 'h-[260px]' : 'flex-1 min-h-0'">
           <LineAreaChart
             ref="chartCompRef"
             :series="lineSeries"
@@ -1054,7 +1098,7 @@ async function handleCopyImage(fromFullscreen = false) {
 
       <!-- 5. Energy Stacked Bar -->
       <div v-else-if="widget.type === 'energy_bar'" class="flex flex-1 min-h-0 flex-col gap-1.5">
-        <div class="flex items-center justify-between gap-2 text-[10px] shrink-0" data-no-capture="true">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] shrink-0" data-no-capture="true">
           <div class="flex rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5">
             <button
               v-for="g in (['auto', 'hour', 'day', 'month'] as const)"
@@ -1071,7 +1115,7 @@ async function handleCopyImage(fromFullscreen = false) {
             <b class="text-amber-500">{{ energyData.tariff.currency_symbol }}{{ Number(energyData.tariff.total_cost || 0).toFixed(2) }}</b>
           </div>
         </div>
-        <div class="flex-1 min-h-0">
+        <div :class="mobileStack ? 'h-[260px]' : 'flex-1 min-h-0'">
           <EnergyBarChart
             ref="chartCompRef"
             :buckets="energyData?.buckets || []"
@@ -1090,20 +1134,24 @@ async function handleCopyImage(fromFullscreen = false) {
       </div>
 
       <!-- 6. Share Donut / Pie / Bar Rank -->
-      <ShareDonutChart
-        v-else-if="widget.type === 'share_donut'"
-        ref="chartCompRef"
-        :items="shareData?.items || []"
-        :unit="shareData?.unit || 'kWh'"
-        :chart-style="cfg.chart_style || 'donut'"
-        :total-label="cfg.metric_mode === 'cost' ? '总电费' : cfg.metric_mode === 'live_power' ? '总功率' : '总电量'"
-        :loading="loading"
-        @select="handleShareSelect"
-      />
+      <div v-else-if="widget.type === 'share_donut'" :class="mobileStack ? 'h-[250px]' : 'flex-1 min-h-0'">
+        <ShareDonutChart
+          ref="chartCompRef"
+          :items="shareData?.items || []"
+          :unit="shareData?.unit || 'kWh'"
+          :chart-style="cfg.chart_style || 'donut'"
+          :total-label="cfg.metric_mode === 'cost' ? '总电费' : cfg.metric_mode === 'live_power' ? '总功率' : '总电量'"
+          :loading="loading"
+          @select="handleShareSelect"
+        />
+      </div>
 
       <!-- 7. State Timeline -->
       <div v-else-if="widget.type === 'state_timeline'" class="flex flex-1 min-h-0 flex-col gap-1.5">
-        <div class="flex-1 min-h-0">
+        <div
+          :class="mobileStack ? '' : 'flex-1 min-h-0'"
+          :style="mobileStack ? { height: `${mobileTimelineHeightPx}px` } : undefined"
+        >
           <StateTimelineChart
             ref="chartCompRef"
             :tracks="timelineData?.tracks || []"
@@ -1116,7 +1164,8 @@ async function handleCopyImage(fromFullscreen = false) {
         </div>
         <div
           v-if="cfg.show_summary_strip !== false && timelineData?.tracks?.length"
-          class="flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)]/70 pt-1.5 text-[10px] font-mono tabular-nums shrink-0 max-h-14 overflow-y-auto"
+          class="flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)]/70 pt-1.5 text-[10px] font-mono tabular-nums shrink-0"
+          :class="mobileStack ? '' : 'max-h-14 overflow-y-auto'"
         >
           <button
             v-for="tr in timelineData.tracks.slice(0, 6)"
@@ -1148,7 +1197,7 @@ async function handleCopyImage(fromFullscreen = false) {
             星期 × 24h 画像
           </button>
         </div>
-        <div class="flex-1 min-h-0">
+        <div :class="mobileStack ? 'h-[260px]' : 'flex-1 min-h-0'">
           <HeatmapChart
             ref="chartCompRef"
             :dates="heatmapData?.y_labels || heatmapData?.dates || []"
@@ -1168,7 +1217,7 @@ async function handleCopyImage(fromFullscreen = false) {
       <div v-else-if="widget.type === 'device_quick_grid'" class="flex flex-1 min-h-0 flex-col gap-2">
         <div
           v-if="cfg.show_category_pills !== false"
-          class="flex flex-wrap items-center gap-1 text-[10px] shrink-0"
+          class="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap text-[11px] sm:text-[10px] shrink-0 pb-0.5"
           data-no-capture="true"
         >
           <button
@@ -1181,7 +1230,7 @@ async function handleCopyImage(fromFullscreen = false) {
               { k: 'switch', l: '开关照明' },
             ]"
             :key="catOpt.k"
-            class="rounded-full border px-2 py-0.5 transition-colors"
+            class="rounded-full border px-2.5 sm:px-2 py-0.5 whitespace-nowrap shrink-0 transition-colors"
             :class="activeGridCategory === catOpt.k ? 'border-brand bg-brand/10 text-brand font-medium' : 'border-[var(--border-subtle)] text-slate-400'"
             @click="localGridCategory = catOpt.k"
           >
@@ -1189,7 +1238,10 @@ async function handleCopyImage(fromFullscreen = false) {
           </button>
         </div>
 
-        <div class="grid flex-1 min-h-0 gap-2 overflow-y-auto pr-1" :class="gridColumnsClass">
+        <div
+          class="grid gap-2"
+          :class="[gridColumnsClass, mobileStack ? '' : 'flex-1 min-h-0 overflow-y-auto pr-1']"
+        >
           <button
             v-for="d in filteredGridDevices"
             :key="d.id"
@@ -1293,37 +1345,40 @@ async function handleCopyImage(fromFullscreen = false) {
     <Teleport to="body">
       <div
         v-if="fullscreenOpen"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4 md:p-8"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-2 sm:p-4 md:p-8"
         @click.self="fullscreenOpen = false"
       >
         <div
           ref="fullscreenCardRef"
-          class="obs-card flex h-[85vh] w-full max-w-6xl flex-col overflow-hidden shadow-2xl"
+          class="obs-card flex h-[92dvh] sm:h-[85vh] w-full max-w-6xl flex-col overflow-hidden shadow-2xl"
         >
-          <div class="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3 shrink-0">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-semibold">{{ widget.title }}</span>
-              <span v-if="scopeOverrideLabel" class="rounded bg-brand/10 px-2 py-0.5 text-[11px] text-brand">
+          <div class="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3.5 sm:px-5 py-2.5 sm:py-3 shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="truncate text-sm font-semibold">{{ widget.title }}</span>
+              <span v-if="scopeOverrideLabel" class="hidden sm:inline-block rounded bg-brand/10 px-2 py-0.5 text-[11px] text-brand shrink-0">
                 {{ scopeOverrideLabel }}
               </span>
             </div>
-            <div class="flex items-center gap-1.5" data-no-capture="true">
-              <button class="obs-btn !py-1 !text-xs" @click="fetchData(false)">
-                <RefreshCw class="h-3.5 w-3.5" :class="loading ? 'animate-spin' : ''" /> 刷新
+            <div class="flex items-center gap-1 sm:gap-1.5 shrink-0" data-no-capture="true">
+              <button class="obs-btn !p-1.5 sm:!px-3 sm:!py-1 !text-xs" title="刷新" @click="fetchData(false)">
+                <RefreshCw class="h-3.5 w-3.5" :class="loading ? 'animate-spin' : ''" />
+                <span class="hidden sm:inline">刷新</span>
               </button>
-              <button class="obs-btn !py-1 !text-xs" :disabled="capturing" @click="handleCopyImage(true)">
-                <Copy class="h-3.5 w-3.5" /> 复制图片
+              <button class="obs-btn !p-1.5 sm:!px-3 sm:!py-1 !text-xs" title="复制图片" :disabled="capturing" @click="handleCopyImage(true)">
+                <Copy class="h-3.5 w-3.5" />
+                <span class="hidden sm:inline">复制图片</span>
               </button>
-              <button class="obs-btn !py-1 !text-xs" :disabled="capturing" @click="handleSavePng(true)">
-                <ImageDown class="h-3.5 w-3.5" /> 保存 PNG
+              <button class="obs-btn !p-1.5 sm:!px-3 sm:!py-1 !text-xs" title="保存 PNG" :disabled="capturing" @click="handleSavePng(true)">
+                <ImageDown class="h-3.5 w-3.5" />
+                <span class="hidden sm:inline">保存 PNG</span>
               </button>
-              <button class="obs-btn !p-1.5" @click="fullscreenOpen = false">
+              <button class="obs-btn !p-1.5" aria-label="关闭全屏" @click="fullscreenOpen = false">
                 <X class="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          <div class="flex-1 min-h-0 p-5 flex flex-col">
+          <div class="flex-1 min-h-0 p-3 sm:p-5 flex flex-col">
             <LineAreaChart
               v-if="widget.type === 'realtime_line'"
               ref="fullscreenChartRef"

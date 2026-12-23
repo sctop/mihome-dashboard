@@ -35,8 +35,8 @@ async function submit() {
 </script>
 
 <template>
-  <div class="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] p-4">
-    <div class="w-full max-w-md obs-card p-7 shadow-xl space-y-6">
+  <div class="flex min-h-[100dvh] items-center justify-center bg-[var(--bg-canvas)] p-4 sm:p-6">
+    <div class="w-full max-w-md obs-card p-5 sm:p-7 shadow-xl space-y-5 sm:space-y-6">
       <div class="flex items-center gap-3">
         <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-brand/15 text-brand">
           <ShieldCheck class="h-6 w-6" />
