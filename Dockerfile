@@ -3,7 +3,7 @@
 # ==============================================================================
 # Stage 1: Frontend build (Vue 3 + TypeScript + Vite)
 # ==============================================================================
-FROM node:22-alpine AS frontend-build
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-build
 WORKDIR /frontend
 
 COPY frontend/package.json frontend/package-lock.json* ./
