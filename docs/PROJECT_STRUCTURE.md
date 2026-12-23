@@ -32,13 +32,13 @@ flowchart LR
   Web <-->|"HTTP API + WebSocket /ws/live"| Browser
 ```
 
-### 三容器职责 (`docker-compose.yml` & `Dockerfile`)
+### 三容器职责 (`docker-compose.yml` / `docker-compose.ghcr.yml` & `Dockerfile`)
 
 | 服务 | 镜像 / 构建目标 | 核心职责 |
 | --- | --- | --- |
 | `timescaledb` | `timescale/timescaledb:latest-pg16` | 存储元信息（账号、家庭、设备、看板、电价）与时序采样数据，提供列式压缩与连续聚合视图。 |
-| `web` | `Dockerfile` (`target: web`) | 启动时自动执行 `alembic upgrade head`，托管 FastAPI API、WebSocket 推送以及编译后的 Vue 3 静态页面。 |
-| `collector` | `Dockerfile` (`target: collector`) | 独立守护进程，按 `(账号, 区域)` 批量拉取 MIoT 属性并维护 MQTT 订阅、定时刷新小时能耗预聚合表；Web 重启不影响持续采集。 |
+| `web` | `ghcr.io/sctop/mihome-dashboard/web` / `Dockerfile` (`target: web`) | 启动时自动执行 `alembic upgrade head`，托管 FastAPI API、WebSocket 推送以及编译后的 Vue 3 静态页面。 |
+| `collector` | `ghcr.io/sctop/mihome-dashboard/collector` / `Dockerfile` (`target: collector`) | 独立守护进程，按 `(账号, 区域)` 批量拉取 MIoT 属性并维护 MQTT 订阅、定时刷新小时能耗预聚合表；Web 重启不影响持续采集。 |
 
 ---
 
@@ -48,7 +48,8 @@ flowchart LR
 mihome-dashboard/
 ├── README.md                         # 项目简介与文档入口
 ├── Dockerfile                        # 4 阶段多目标构建 (frontend-build / backend-base / collector / web)
-├── docker-compose.yml                # 生产三容器编排
+├── docker-compose.yml                # 生产三容器编排（本地源码构建）
+├── docker-compose.ghcr.yml           # 生产三容器编排（直接拉取 GHCR 预构建镜像）
 ├── docker-compose.dev.yml            # 本地开发仅启动 TimescaleDB
 ├── .env.example                      # 环境变量模板（实际配置为 .env，已 gitignore）
 ├── .gitignore                        # 忽略 .env、data/、.venv、node_modules、构建产物等

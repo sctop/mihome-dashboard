@@ -30,6 +30,7 @@ cp .env.example .env
 | 变量名 | 默认值 | 说明 |
 | --- | --- | --- |
 | `WEB_PORT` | `8080` | WebUI 与 API 对外映射端口（若冲突可改为如 `8865`） |
+| `IMAGE_TAG` | `latest` | 使用 `docker-compose.ghcr.yml` 拉取 GHCR 镜像时的标签（如 `latest`、`main`、`1.0.0`、`sha-xxxxxxx`） |
 | `POSTGRES_DB` | `mihome_dashboard` | TimescaleDB 数据库名 |
 | `POSTGRES_USER` | `mihome` | 数据库用户名 |
 | `POSTGRES_PASSWORD` | `mihome_change_me_please` | **强烈建议修改**为自定义强密码 |
@@ -42,7 +43,20 @@ cp .env.example .env
 > [!NOTE]
 > 管理员登录密码**不在 `.env` 中配置**，而是在首次打开 WebUI 时通过引导页安全设置（Argon2 哈希存储）。
 
-### 步骤 2：构建并启动服务
+### 步骤 2：启动服务
+
+#### 方式 A：直接拉取 GHCR 预构建镜像（推荐）
+
+支持 `linux/amd64` 与 `linux/arm64`，无需本地编译前端与后端：
+
+```bash
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+> [!TIP]
+> 在 NAS / 服务器上部署时，无需克隆整个仓库：只需下载 `docker-compose.ghcr.yml`（可按需重命名为 `docker-compose.yml`）与 `.env.example`（重命名为 `.env`）放到同一目录即可启动。目录挂载与 `docker-compose.yml` 完全一致，已有本地构建部署可直接切换。
+
+#### 方式 B：从本地源码构建并启动
 
 ```bash
 docker compose up -d --build
@@ -51,7 +65,8 @@ docker compose up -d --build
 查看运行状态，确认 `mihome-timescaledb`、`mihome-web` 为 `healthy`，`mihome-collector` 为 `Up`：
 
 ```bash
-docker compose ps
+docker compose -f docker-compose.ghcr.yml ps
+# 若使用本地构建部署，直接运行：docker compose ps
 ```
 
 ---
@@ -143,7 +158,21 @@ npm run build
 docker compose exec web python -m app.cli reset-password
 ```
 
-### 更新代码并平滑重建
+### 更新服务
+
+#### 使用 GHCR 预构建镜像直接拉取更新
+
+```bash
+# 全量拉取最新镜像并更新（会自动保留 ./data 中的数据库与密钥）
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+
+# 仅更新前端或 Web API（不中断 collector 持续采集）
+docker compose -f docker-compose.ghcr.yml pull web
+docker compose -f docker-compose.ghcr.yml up -d --no-deps web
+```
+
+#### 本地源码构建方式更新
 
 ```bash
 # 仅更新前端或 Web API（不中断 collector 持续采集）

@@ -1,0 +1,82 @@
+# ==============================================================================
+# MiHome Dashboard - Prebuilt GHCR Images Compose
+# ==============================================================================
+# Pulls multi-arch (linux/amd64, linux/arm64) images from GitHub Container Registry
+# without building locally. Compatible with ./data volumes from docker-compose.yml.
+#
+# Quick start:
+#   cp .env.example .env
+#   docker compose -f docker-compose.ghcr.yml up -d
+#
+# Pull latest images & update:
+#   docker compose -f docker-compose.ghcr.yml pull
+#   docker compose -f docker-compose.ghcr.yml up -d
+#
+# Optional: set IMAGE_TAG in .env (default: latest; e.g. main, 1.0.0, sha-xxxxxxx)
+# ==============================================================================
+
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    container_name: mihome-timescaledb
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mihome_dashboard}
+      POSTGRES_USER: ${POSTGRES_USER:-mihome}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mihome_change_me_please}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ./data/timescaledb:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mihome} -d ${POSTGRES_DB:-mihome_dashboard}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    image: ghcr.io/sctop/mihome-dashboard/web:${IMAGE_TAG:-latest}
+    container_name: mihome-web
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-mihome}:${POSTGRES_PASSWORD:-mihome_change_me_please}@timescaledb:5432/${POSTGRES_DB:-mihome_dashboard}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-}
+      SECRET_KEY_FILE: /app/data/secrets/app_secret.key
+      SPEC_CACHE_DIR: /app/data/spec_cache
+      STATIC_DIR: /app/static
+      DEFAULT_POLL_INTERVAL_SEC: ${DEFAULT_POLL_INTERVAL_SEC:-5}
+      MIOT_BATCH_SIZE: ${MIOT_BATCH_SIZE:-80}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ./data/secrets:/app/data/secrets
+      - ./data/spec_cache:/app/data/spec_cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  collector:
+    image: ghcr.io/sctop/mihome-dashboard/collector:${IMAGE_TAG:-latest}
+    container_name: mihome-collector
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-mihome}:${POSTGRES_PASSWORD:-mihome_change_me_please}@timescaledb:5432/${POSTGRES_DB:-mihome_dashboard}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-}
+      SECRET_KEY_FILE: /app/data/secrets/app_secret.key
+      SPEC_CACHE_DIR: /app/data/spec_cache
+      DEFAULT_POLL_INTERVAL_SEC: ${DEFAULT_POLL_INTERVAL_SEC:-5}
+      MIOT_BATCH_SIZE: ${MIOT_BATCH_SIZE:-80}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ./data/secrets:/app/data/secrets
+      - ./data/spec_cache:/app/data/spec_cache

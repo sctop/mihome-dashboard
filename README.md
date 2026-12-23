@@ -26,6 +26,24 @@
 
 ## 极速启动
 
+### 方式一：直接拉取 GHCR 预构建镜像（推荐，支持 `amd64` / `arm64`）
+
+```bash
+cp .env.example .env
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+后续拉取最新镜像更新：
+
+```bash
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+> 无需克隆整个仓库时，仅下载 `docker-compose.ghcr.yml` 和 `.env.example`（重命名为 `.env`）即可直接部署。
+
+### 方式二：本地源码构建
+
 ```bash
 cp .env.example .env
 docker compose up -d --build
