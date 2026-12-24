@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import {
   Settings,
   Plus,
@@ -12,6 +12,9 @@ import {
   Gauge,
   AlertTriangle,
   X,
+  Eye,
+  EyeOff,
+  Copy,
 } from 'lucide-vue-next'
 import { apiFetch } from '@/api/client'
 import {
@@ -76,8 +79,52 @@ const pwForm = reactive({
   new_password: '',
   confirm_password: '',
 })
+const showPw = reactive({
+  current: false,
+  next: false,
+  confirm: false,
+})
 const pwError = ref('')
 const pwOk = ref('')
+const savingPw = ref(false)
+const DOCKER_RESET_PW_CMD = 'docker compose exec web python -m app.cli reset-password'
+
+const pwTooShort = computed(
+  () => pwForm.new_password.length > 0 && pwForm.new_password.length < 8,
+)
+const pwMismatch = computed(
+  () =>
+    pwForm.confirm_password.length > 0 &&
+    pwForm.new_password !== pwForm.confirm_password,
+)
+const pwMatched = computed(
+  () =>
+    pwForm.new_password.length >= 8 &&
+    pwForm.confirm_password.length > 0 &&
+    pwForm.new_password === pwForm.confirm_password,
+)
+const pwSameAsCurrent = computed(
+  () =>
+    pwForm.current_password.length > 0 &&
+    pwForm.new_password.length > 0 &&
+    pwForm.new_password === pwForm.current_password,
+)
+const canSubmitPassword = computed(
+  () =>
+    !savingPw.value &&
+    pwForm.current_password.length > 0 &&
+    pwForm.new_password.length >= 8 &&
+    pwForm.new_password === pwForm.confirm_password,
+)
+
+async function copyResetPwCmd() {
+  try {
+    await navigator.clipboard.writeText(DOCKER_RESET_PW_CMD)
+    toast.success('重置密码命令已复制到剪贴板')
+  } catch {
+    toast.info(DOCKER_RESET_PW_CMD)
+  }
+}
 
 async function loadAll() {
   const [accRes, sysRes] = await Promise.all([
@@ -254,6 +301,11 @@ async function rebuildEnergyRollupsNow() {
 async function changePassword() {
   pwError.value = ''
   pwOk.value = ''
+  if (!pwForm.current_password) {
+    pwError.value = '请输入当前密码'
+    toast.warning(pwError.value)
+    return
+  }
   if (pwForm.new_password.length < 8) {
     pwError.value = '新密码至少需要 8 位字符'
     toast.warning(pwError.value)
@@ -264,6 +316,7 @@ async function changePassword() {
     toast.warning(pwError.value)
     return
   }
+  savingPw.value = true
   try {
     await apiFetch('/auth/change-password', {
       method: 'POST',
@@ -277,9 +330,14 @@ async function changePassword() {
     pwForm.current_password = ''
     pwForm.new_password = ''
     pwForm.confirm_password = ''
+    showPw.current = false
+    showPw.next = false
+    showPw.confirm = false
   } catch (e: any) {
     pwError.value = e.detail || e.message
     toast.fromError(e, '修改密码失败')
+  } finally {
+    savingPw.value = false
   }
 }
 
@@ -745,19 +803,133 @@ onMounted(loadAll)
         </div>
       </div>
 
-      <div class="obs-card p-4 sm:p-5 space-y-3 text-xs">
-        <div class="flex items-center gap-2 text-sm font-semibold">
-          <Shield class="h-4 w-4 text-emerald-500" />
-          修改 WebUI 管理员密码
+      <div class="obs-card p-4 sm:p-5 space-y-3 text-xs flex flex-col justify-between">
+        <div class="space-y-3">
+          <div class="flex items-center gap-2 text-sm font-semibold">
+            <Shield class="h-4 w-4 text-emerald-500" />
+            修改 WebUI 管理员密码
+          </div>
+          <div v-if="pwError" class="rounded bg-rose-500/10 px-3 py-1.5 text-rose-500">{{ pwError }}</div>
+          <div v-if="pwOk" class="rounded bg-emerald-500/10 px-3 py-1.5 text-emerald-500">{{ pwOk }}</div>
+
+          <div class="relative">
+            <input
+              v-model="pwForm.current_password"
+              :type="showPw.current ? 'text' : 'password'"
+              autocomplete="current-password"
+              placeholder="当前密码"
+              class="obs-input !pr-9 !text-xs"
+            />
+            <button
+              type="button"
+              class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-[var(--text-primary)]"
+              :aria-label="showPw.current ? '隐藏当前密码' : '显示当前密码'"
+              :title="showPw.current ? '隐藏密码' : '显示密码'"
+              @click="showPw.current = !showPw.current"
+            >
+              <EyeOff v-if="showPw.current" class="h-3.5 w-3.5" />
+              <Eye v-else class="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div class="relative">
+              <input
+                v-model="pwForm.new_password"
+                :type="showPw.next ? 'text' : 'password'"
+                autocomplete="new-password"
+                placeholder="新密码（至少 8 位）"
+                class="obs-input !pr-9 !text-xs"
+                :class="pwTooShort ? '!border-amber-500/70' : ''"
+              />
+              <button
+                type="button"
+                class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-[var(--text-primary)]"
+                :aria-label="showPw.next ? '隐藏新密码' : '显示新密码'"
+                :title="showPw.next ? '隐藏密码' : '显示密码'"
+                @click="showPw.next = !showPw.next"
+              >
+                <EyeOff v-if="showPw.next" class="h-3.5 w-3.5" />
+                <Eye v-else class="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div class="relative">
+              <input
+                v-model="pwForm.confirm_password"
+                :type="showPw.confirm ? 'text' : 'password'"
+                autocomplete="new-password"
+                placeholder="确认新密码"
+                class="obs-input !pr-9 !text-xs"
+                :class="
+                  pwMismatch
+                    ? '!border-rose-500/70'
+                    : pwMatched
+                      ? '!border-emerald-500/60'
+                      : ''
+                "
+              />
+              <button
+                type="button"
+                class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-[var(--text-primary)]"
+                :aria-label="showPw.confirm ? '隐藏确认密码' : '显示确认密码'"
+                :title="showPw.confirm ? '隐藏密码' : '显示密码'"
+                @click="showPw.confirm = !showPw.confirm"
+              >
+                <EyeOff v-if="showPw.confirm" class="h-3.5 w-3.5" />
+                <Eye v-else class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Real-time password validation feedback -->
+          <div
+            v-if="pwTooShort || pwMismatch || pwMatched || pwSameAsCurrent"
+            class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]"
+          >
+            <span v-if="pwTooShort" class="inline-flex items-center gap-1 text-amber-500">
+              <AlertTriangle class="h-3 w-3 shrink-0" />
+              新密码至少需要 8 位字符（当前 {{ pwForm.new_password.length }}/8）
+            </span>
+            <span v-if="pwMismatch" class="inline-flex items-center gap-1 text-rose-500">
+              <X class="h-3 w-3 shrink-0" />
+              两次输入的新密码不一致
+            </span>
+            <span v-else-if="pwMatched" class="inline-flex items-center gap-1 text-emerald-500">
+              <Check class="h-3 w-3 shrink-0" />
+              两次输入的新密码一致
+            </span>
+            <span v-if="pwSameAsCurrent" class="inline-flex items-center gap-1 text-amber-500">
+              <AlertTriangle class="h-3 w-3 shrink-0" />
+              新密码与当前密码相同
+            </span>
+          </div>
+
+          <button
+            class="obs-btn-primary w-full sm:w-auto justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+            :disabled="!canSubmitPassword"
+            @click="changePassword"
+          >
+            {{ savingPw ? '更新中...' : '更新管理员密码' }}
+          </button>
         </div>
-        <div v-if="pwError" class="rounded bg-rose-500/10 px-3 py-1.5 text-rose-500">{{ pwError }}</div>
-        <div v-if="pwOk" class="rounded bg-emerald-500/10 px-3 py-1.5 text-emerald-500">{{ pwOk }}</div>
-        <input v-model="pwForm.current_password" type="password" placeholder="当前密码" class="obs-input !text-xs" />
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input v-model="pwForm.new_password" type="password" placeholder="新密码（至少 8 位）" class="obs-input !text-xs" />
-          <input v-model="pwForm.confirm_password" type="password" placeholder="确认新密码" class="obs-input !text-xs" />
+
+        <!-- Forgot password hint for Docker deployment -->
+        <div class="border-t border-[var(--border-subtle)]/70 pt-2.5 text-[11px] leading-relaxed text-slate-400">
+          <span>忘记当前密码？可在宿主机 Docker 环境中执行：</span>
+          <span class="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-[var(--bg-elevated)]/80 px-2 py-0.5 font-mono text-[10px] text-slate-600 dark:text-slate-300">
+            <code class="truncate">{{ DOCKER_RESET_PW_CMD }}</code>
+            <button
+              type="button"
+              class="shrink-0 rounded p-0.5 text-slate-400 hover:text-brand"
+              title="复制重置命令"
+              aria-label="复制重置密码命令"
+              @click="copyResetPwCmd"
+            >
+              <Copy class="h-3 w-3" />
+            </button>
+          </span>
         </div>
-        <button class="obs-btn-primary w-full sm:w-auto justify-center" @click="changePassword">更新管理员密码</button>
       </div>
     </div>
 
