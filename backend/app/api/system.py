@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,7 +10,16 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_auth
-from app.db.models import AppSetting, DeviceMetric, EnergyHourlyRollup, MiDevice
+from app.db.models import (
+    AppSetting,
+    DashboardView,
+    DeviceMetric,
+    EnergyHourlyRollup,
+    MiDevice,
+    MiHome,
+    MiRoom,
+    VirtualGroup,
+)
 from app.db.notify import CHANNEL_CONFIG_CHANGED, pg_notify
 from app.db.session import get_db
 from app.services.rollup_service import (
@@ -22,10 +32,30 @@ router = APIRouter(prefix="/system", tags=["system"], dependencies=[Depends(requ
 
 UI_PREFERENCES_KEY = "ui_preferences"
 MAX_PREFERENCES_BYTES = 131072  # 128 KB safety cap
+MAX_CHART_LEGEND_CHARTS = 200
+MAX_CHART_LEGEND_ITEMS = 200
 
 
 class PreferencesPatchRequest(BaseModel):
     preferences: dict[str, Any] = Field(default_factory=dict)
+
+
+def _normalize_hidden_series(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        k = item.strip()
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        out.append(k)
+        if len(out) >= MAX_CHART_LEGEND_ITEMS:
+            break
+    return out
 
 
 def merge_ui_preferences(
@@ -34,15 +64,40 @@ def merge_ui_preferences(
 ) -> dict[str, Any]:
     """Merge UI preferences at section -> field depth.
 
-    Top-level keys (e.g. 'energy', 'analytics', 'timeline') merge their field keys
-    without overwriting sibling fields, while each field value itself is replaced
+    Top-level keys (e.g. 'energy', 'analytics', 'timeline', 'chart_legends') merge their
+    field keys without overwriting sibling fields, while each field value itself is replaced
     atomically so dict fields (like heatmap_devices_by_role) can cleanly delete keys.
+    For 'chart_legends', setting a chart key to None or [] removes that chart entry cleanly.
     """
     merged: dict[str, Any] = dict(current) if isinstance(current, dict) else {}
     for section, val in patch.items():
         if not isinstance(section, str) or not section:
             continue
-        if isinstance(val, dict) and isinstance(merged.get(section), dict):
+        if section == "chart_legends" and isinstance(val, dict):
+            existing = merged.get("chart_legends")
+            next_charts: dict[str, list[str]] = {}
+            if isinstance(existing, dict):
+                for ck, cv in existing.items():
+                    if isinstance(ck, str) and ck:
+                        norm = _normalize_hidden_series(cv)
+                        if norm:
+                            next_charts[ck] = norm
+            for chart_k, hidden_v in val.items():
+                if not isinstance(chart_k, str) or not chart_k:
+                    continue
+                if hidden_v is None:
+                    next_charts.pop(chart_k, None)
+                    continue
+                norm = _normalize_hidden_series(hidden_v)
+                if not norm:
+                    next_charts.pop(chart_k, None)
+                else:
+                    next_charts[chart_k] = norm
+            if len(next_charts) > MAX_CHART_LEGEND_CHARTS:
+                keep_keys = list(next_charts.keys())[-MAX_CHART_LEGEND_CHARTS:]
+                next_charts = {k: next_charts[k] for k in keep_keys}
+            merged["chart_legends"] = next_charts
+        elif isinstance(val, dict) and isinstance(merged.get(section), dict):
             next_sec = dict(merged[section])
             for field_k, field_v in val.items():
                 next_sec[field_k] = field_v
@@ -50,6 +105,205 @@ def merge_ui_preferences(
         else:
             merged[section] = val
     return merged
+
+
+def _parse_uuid(raw: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(raw)
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def _parse_int(raw: str) -> int | None:
+    try:
+        return int(raw)
+    except (ValueError, TypeError):
+        return None
+
+
+def filter_chart_legends(
+    chart_legends: dict[str, Any],
+    *,
+    widgets_by_view: dict[str, set[str]],
+    existing_device_ids: set[str],
+    existing_metric_ids: set[int],
+    existing_group_ids: set[str],
+    existing_room_ids: set[str],
+    existing_home_ids: set[str],
+) -> dict[str, list[str]]:
+    """Drop stale chart keys and item references whose underlying entities no longer exist."""
+    cleaned: dict[str, list[str]] = {}
+    for chart_key, raw_items in chart_legends.items():
+        if not isinstance(chart_key, str) or not chart_key:
+            continue
+
+        # Validate chart-level references
+        if chart_key.startswith("dashboard:"):
+            parts = chart_key.split(":", 2)
+            if len(parts) != 3:
+                continue
+            view_uuid = _parse_uuid(parts[1])
+            widget_i = parts[2]
+            if not view_uuid or str(view_uuid) not in widgets_by_view:
+                continue
+            if widget_i not in widgets_by_view[str(view_uuid)]:
+                continue
+        elif chart_key.startswith("device:"):
+            parts = chart_key.split(":", 2)
+            if len(parts) < 2:
+                continue
+            dev_uuid = _parse_uuid(parts[1])
+            if not dev_uuid or str(dev_uuid) not in existing_device_ids:
+                continue
+
+        # Validate series/item-level references
+        valid_items: list[str] = []
+        for item_key in _normalize_hidden_series(raw_items):
+            base_key = item_key[:-5] if item_key.endswith(":prev") else item_key
+            if base_key.startswith("metric:"):
+                mid = _parse_int(base_key[7:])
+                if mid is None or mid not in existing_metric_ids:
+                    continue
+            elif base_key.startswith("group:"):
+                gid = _parse_uuid(base_key[6:])
+                if not gid or str(gid) not in existing_group_ids:
+                    continue
+            elif base_key.startswith("device:"):
+                did = _parse_uuid(base_key[7:])
+                if not did or str(did) not in existing_device_ids:
+                    continue
+            elif base_key.startswith("room:"):
+                rid = _parse_uuid(base_key[5:])
+                if not rid or str(rid) not in existing_room_ids:
+                    continue
+            elif base_key.startswith("home:"):
+                hid = _parse_uuid(base_key[5:])
+                if not hid or str(hid) not in existing_home_ids:
+                    continue
+            valid_items.append(item_key)
+
+        if valid_items:
+            cleaned[chart_key] = valid_items
+
+    return cleaned
+
+
+async def prune_stale_chart_legends(
+    db: AsyncSession,
+    prefs: dict[str, Any],
+) -> tuple[dict[str, Any], bool]:
+    """Inspect referenced IDs in chart_legends against the database and remove dead entries."""
+    raw_charts = prefs.get("chart_legends")
+    if not isinstance(raw_charts, dict) or not raw_charts:
+        return prefs, False
+
+    ref_view_ids: set[uuid.UUID] = set()
+    ref_device_ids: set[uuid.UUID] = set()
+    ref_metric_ids: set[int] = set()
+    ref_group_ids: set[uuid.UUID] = set()
+    ref_room_ids: set[uuid.UUID] = set()
+    ref_home_ids: set[uuid.UUID] = set()
+
+    for chart_key, raw_items in raw_charts.items():
+        if not isinstance(chart_key, str):
+            continue
+        if chart_key.startswith("dashboard:"):
+            parts = chart_key.split(":", 2)
+            if len(parts) == 3:
+                vid = _parse_uuid(parts[1])
+                if vid:
+                    ref_view_ids.add(vid)
+        elif chart_key.startswith("device:"):
+            parts = chart_key.split(":", 2)
+            if len(parts) >= 2:
+                did = _parse_uuid(parts[1])
+                if did:
+                    ref_device_ids.add(did)
+
+        for item_key in _normalize_hidden_series(raw_items):
+            base_key = item_key[:-5] if item_key.endswith(":prev") else item_key
+            if base_key.startswith("metric:"):
+                mid = _parse_int(base_key[7:])
+                if mid is not None:
+                    ref_metric_ids.add(mid)
+            elif base_key.startswith("group:"):
+                gid = _parse_uuid(base_key[6:])
+                if gid:
+                    ref_group_ids.add(gid)
+            elif base_key.startswith("device:"):
+                did = _parse_uuid(base_key[7:])
+                if did:
+                    ref_device_ids.add(did)
+            elif base_key.startswith("room:"):
+                rid = _parse_uuid(base_key[5:])
+                if rid:
+                    ref_room_ids.add(rid)
+            elif base_key.startswith("home:"):
+                hid = _parse_uuid(base_key[5:])
+                if hid:
+                    ref_home_ids.add(hid)
+
+    widgets_by_view: dict[str, set[str]] = {}
+    if ref_view_ids:
+        rows = (
+            await db.execute(
+                select(DashboardView.id, DashboardView.layout_json).where(
+                    DashboardView.id.in_(list(ref_view_ids))
+                )
+            )
+        ).all()
+        for vid, layout_json in rows:
+            w_ids: set[str] = set()
+            if isinstance(layout_json, list):
+                for item in layout_json:
+                    if isinstance(item, dict) and isinstance(item.get("i"), str):
+                        w_ids.add(item["i"])
+            widgets_by_view[str(vid)] = w_ids
+
+    existing_device_ids: set[str] = set()
+    if ref_device_ids:
+        rows = (await db.scalars(select(MiDevice.id).where(MiDevice.id.in_(list(ref_device_ids))))).all()
+        existing_device_ids = {str(x) for x in rows}
+
+    existing_metric_ids: set[int] = set()
+    if ref_metric_ids:
+        rows = (
+            await db.scalars(select(DeviceMetric.id).where(DeviceMetric.id.in_(list(ref_metric_ids))))
+        ).all()
+        existing_metric_ids = {int(x) for x in rows}
+
+    existing_group_ids: set[str] = set()
+    if ref_group_ids:
+        rows = (
+            await db.scalars(select(VirtualGroup.id).where(VirtualGroup.id.in_(list(ref_group_ids))))
+        ).all()
+        existing_group_ids = {str(x) for x in rows}
+
+    existing_room_ids: set[str] = set()
+    if ref_room_ids:
+        rows = (await db.scalars(select(MiRoom.id).where(MiRoom.id.in_(list(ref_room_ids))))).all()
+        existing_room_ids = {str(x) for x in rows}
+
+    existing_home_ids: set[str] = set()
+    if ref_home_ids:
+        rows = (await db.scalars(select(MiHome.id).where(MiHome.id.in_(list(ref_home_ids))))).all()
+        existing_home_ids = {str(x) for x in rows}
+
+    cleaned = filter_chart_legends(
+        raw_charts,
+        widgets_by_view=widgets_by_view,
+        existing_device_ids=existing_device_ids,
+        existing_metric_ids=existing_metric_ids,
+        existing_group_ids=existing_group_ids,
+        existing_room_ids=existing_room_ids,
+        existing_home_ids=existing_home_ids,
+    )
+    if cleaned == raw_charts:
+        return prefs, False
+
+    next_prefs = dict(prefs)
+    next_prefs["chart_legends"] = cleaned
+    return next_prefs, True
 
 
 class RetentionPolicyRequest(BaseModel):
@@ -325,8 +579,19 @@ async def update_retention_policy(
 @router.get("/preferences")
 async def get_ui_preferences(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     row = await db.get(AppSetting, UI_PREFERENCES_KEY)
+    prefs = row.value_json if (row and isinstance(row.value_json, dict)) else {}
+    if row and prefs.get("chart_legends"):
+        try:
+            cleaned, changed = await prune_stale_chart_legends(db, prefs)
+            if changed:
+                row.value_json = cleaned
+                await db.commit()
+                await db.refresh(row)
+                prefs = row.value_json
+        except Exception:
+            await db.rollback()
     return {
-        "preferences": row.value_json if (row and isinstance(row.value_json, dict)) else {},
+        "preferences": prefs,
         "updated_at": row.updated_at.isoformat() if row else None,
     }
 

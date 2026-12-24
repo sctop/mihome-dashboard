@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.api.system import merge_ui_preferences
+from app.api.system import filter_chart_legends, merge_ui_preferences
 from app.core.security import (
     create_session_token,
     decode_session_token,
@@ -267,3 +267,79 @@ def test_merge_ui_preferences_section_field_semantics():
     step3 = merge_ui_preferences(step2, {"energy": {"view_device_ids": None}, "timeline": {"filter_open": False}})
     assert step3["energy"]["view_device_ids"] is None
     assert step3["timeline"] == {"filter_open": False}
+
+    # chart_legends merges per chart key, deduplicates, and removes keys patched to None or []
+    step4 = merge_ui_preferences(
+        step3,
+        {
+            "chart_legends": {
+                "dashboard:v1:chart-live-power": ["metric:1", "metric:2", "metric:1"],
+                "energy:bar": ["special:total_cost"],
+            }
+        },
+    )
+    assert step4["chart_legends"] == {
+        "dashboard:v1:chart-live-power": ["metric:1", "metric:2"],
+        "energy:bar": ["special:total_cost"],
+    }
+
+    step5 = merge_ui_preferences(
+        step4,
+        {
+            "chart_legends": {
+                "dashboard:v1:chart-live-power": None,
+                "analytics:overlay": ["metric:9:prev"],
+            }
+        },
+    )
+    assert step5["chart_legends"] == {
+        "energy:bar": ["special:total_cost"],
+        "analytics:overlay": ["metric:9:prev"],
+    }
+
+    step6 = merge_ui_preferences(step5, {"chart_legends": {"energy:bar": []}})
+    assert step6["chart_legends"] == {"analytics:overlay": ["metric:9:prev"]}
+
+
+def test_filter_chart_legends_prunes_stale_references():
+    view_ok = "11111111-1111-1111-1111-111111111111"
+    view_gone = "22222222-2222-2222-2222-222222222222"
+    dev_ok = "33333333-3333-3333-3333-333333333333"
+    dev_gone = "44444444-4444-4444-4444-444444444444"
+    grp_ok = "55555555-5555-5555-5555-555555555555"
+    room_ok = "66666666-6666-6666-6666-666666666666"
+    home_ok = "77777777-7777-7777-7777-777777777777"
+
+    raw = {
+        f"dashboard:{view_ok}:chart-live-power": [
+            "metric:10",
+            "metric:999",  # deleted metric
+            "metric:10:prev",
+            f"group:{grp_ok}:prev",
+            "group:not-a-uuid",
+        ],
+        f"dashboard:{view_ok}:removed-widget": ["metric:10"],
+        f"dashboard:{view_gone}:chart-live-power": ["metric:10"],
+        f"device:{dev_ok}:detail": ["metric:10", "metric:999"],
+        f"device:{dev_gone}:detail": ["metric:10"],
+        "energy:bar": [f"device:{dev_ok}", f"device:{dev_gone}", "special:total_cost", "special:other"],
+        "energy:share:room": [f"room:{room_ok}", "room:88888888-8888-8888-8888-888888888888", f"home:{home_ok}"],
+        "analytics:overlay": ["metric:999"],  # becomes empty -> entire chart dropped
+    }
+
+    cleaned = filter_chart_legends(
+        raw,
+        widgets_by_view={view_ok: {"chart-live-power"}},
+        existing_device_ids={dev_ok},
+        existing_metric_ids={10},
+        existing_group_ids={grp_ok},
+        existing_room_ids={room_ok},
+        existing_home_ids={home_ok},
+    )
+
+    assert cleaned == {
+        f"dashboard:{view_ok}:chart-live-power": ["metric:10", "metric:10:prev", f"group:{grp_ok}:prev"],
+        f"device:{dev_ok}:detail": ["metric:10"],
+        "energy:bar": [f"device:{dev_ok}", "special:total_cost", "special:other"],
+        "energy:share:room": [f"room:{room_ok}", f"home:{home_ok}"],
+    }
