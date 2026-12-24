@@ -3,11 +3,13 @@ import { computed, ref } from 'vue'
 import EChartBox from './EChartBox.vue'
 import { useUiStore } from '@/stores/ui'
 import { useViewport } from '@/composables/useViewport'
+import { useChartLegendState, type LegendItemRef } from '@/composables/useChartLegendState'
 import type { TimeseriesSeries } from '@/types/api'
 
 const props = withDefaults(
   defineProps<{
     series: TimeseriesSeries[]
+    persistKey?: string
     area?: boolean
     dualAxis?: boolean
     showZoom?: boolean
@@ -22,6 +24,7 @@ const props = withDefaults(
     loading?: boolean
   }>(),
   {
+    persistKey: undefined,
     area: true,
     dualAxis: false,
     showZoom: true,
@@ -40,6 +43,19 @@ const props = withDefaults(
 const ui = useUiStore()
 const { isCompact, isNarrow } = useViewport()
 const boxRef = ref<InstanceType<typeof EChartBox> | null>(null)
+const UPDATE_OPTIONS = { notMerge: false, replaceMerge: ['series', 'yAxis'] }
+
+const legendItems = computed<LegendItemRef[]>(() =>
+  props.series.map((s) => ({
+    key: s.id || `name:${s.name}`,
+    name: s.name,
+  })),
+)
+
+const { legendSelected, handleLegendSelectChanged } = useChartLegendState(
+  () => props.persistKey,
+  () => legendItems.value,
+)
 
 const PALETTE = [
   '#FF6900',
@@ -157,6 +173,7 @@ const option = computed(() => {
         : undefined
 
     return {
+      id: s.id || `name:${s.name}`,
       name: s.name,
       type: 'line',
       yAxisIndex: yIdx,
@@ -194,6 +211,7 @@ const option = computed(() => {
 
   return {
     animationDuration: 260,
+    animationDurationUpdate: 180,
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -207,6 +225,9 @@ const option = computed(() => {
       top: 0,
       left: 0,
       right: 0,
+      selected: legendSelected.value,
+      inactiveColor: dark ? '#475569' : '#CBD5E1',
+      inactiveBorderColor: dark ? '#334155' : '#CBD5E1',
       formatter: (name: string) =>
         sharedPrefix && name.startsWith(sharedPrefix) ? name.slice(sharedPrefix.length) : name,
       textStyle: { color: textColor, fontSize },
@@ -267,5 +288,12 @@ defineExpose({
 </script>
 
 <template>
-  <EChartBox ref="boxRef" :option="option" :loading="loading" />
+  <EChartBox
+    :key="showZoom ? 'z1' : 'z0'"
+    ref="boxRef"
+    :option="option"
+    :update-options="UPDATE_OPTIONS"
+    :loading="loading"
+    @legend-select-changed="handleLegendSelectChanged"
+  />
 </template>

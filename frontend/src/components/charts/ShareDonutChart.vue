@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import EChartBox from './EChartBox.vue'
 import { useUiStore } from '@/stores/ui'
 import { useViewport } from '@/composables/useViewport'
+import { useChartLegendState, type LegendItemRef } from '@/composables/useChartLegendState'
 
 export interface ShareChartItem {
   name: string
@@ -18,12 +19,14 @@ export interface ShareChartItem {
 const props = withDefaults(
   defineProps<{
     items: ShareChartItem[]
+    persistKey?: string
     unit?: string
     totalLabel?: string
     chartStyle?: 'donut' | 'pie' | 'bar_rank'
     loading?: boolean
   }>(),
   {
+    persistKey: undefined,
     unit: 'kWh',
     totalLabel: '总计',
     chartStyle: 'donut',
@@ -40,6 +43,26 @@ const { isCompact, isNarrow } = useViewport()
 const boxRef = ref<InstanceType<typeof EChartBox> | null>(null)
 const COLORS = ['#FF6900', '#0EA5E9', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6', '#64748B']
 
+function shareItemKey(item: ShareChartItem): string {
+  if (item.is_other) return 'special:other'
+  if (item.device_id) return `device:${item.device_id}`
+  if (item.room_id) return `room:${item.room_id}`
+  if (item.home_id) return `home:${item.home_id}`
+  return `name:${item.name}`
+}
+
+const legendItems = computed<LegendItemRef[]>(() =>
+  props.items.map((item) => ({
+    key: shareItemKey(item),
+    name: item.name,
+  })),
+)
+
+const { hiddenKeySet, legendSelected, handleLegendSelectChanged } = useChartLegendState(
+  () => props.persistKey,
+  () => legendItems.value,
+)
+
 function fmtCompactVal(v: number): string {
   const n = Number(v || 0)
   if (Math.abs(n) >= 100) return n.toFixed(1)
@@ -53,7 +76,10 @@ const option = computed(() => {
   const narrow = isNarrow.value
   const textColor = dark ? '#94A3B8' : '#64748B'
   const gridColor = dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.07)'
-  const total = props.items.reduce((acc, i) => acc + (i.value || 0), 0)
+  const total = props.items.reduce(
+    (acc, i) => (hiddenKeySet.value.has(shareItemKey(i)) ? acc : acc + (i.value || 0)),
+    0,
+  )
 
   if (props.chartStyle === 'bar_rank') {
     const rev = [...props.items].reverse()
@@ -126,6 +152,8 @@ const option = computed(() => {
 
   const isPie = props.chartStyle === 'pie'
   return {
+    animationDuration: 260,
+    animationDurationUpdate: 180,
     color: COLORS,
     tooltip: {
       trigger: 'item',
@@ -140,6 +168,9 @@ const option = computed(() => {
       orient: 'horizontal',
       left: 'center',
       bottom: 0,
+      selected: legendSelected.value,
+      inactiveColor: dark ? '#475569' : '#CBD5E1',
+      inactiveBorderColor: dark ? '#334155' : '#CBD5E1',
       textStyle: { color: textColor, fontSize: compact ? 10 : 11 },
       pageTextStyle: { color: textColor, fontSize: 10 },
       pageIconSize: 11,
@@ -163,6 +194,7 @@ const option = computed(() => {
         },
     series: [
       {
+        id: 'share-pie',
         type: 'pie',
         radius: isPie ? '66%' : ['52%', '72%'],
         center: ['50%', '45%'],
@@ -193,5 +225,12 @@ defineExpose({
 </script>
 
 <template>
-  <EChartBox ref="boxRef" :option="option" :loading="loading" @chart-click="handleChartClick" />
+  <EChartBox
+    :key="chartStyle"
+    ref="boxRef"
+    :option="option"
+    :loading="loading"
+    @chart-click="handleChartClick"
+    @legend-select-changed="handleLegendSelectChanged"
+  />
 </template>

@@ -197,5 +197,11 @@ defineExpose({
 </script>
 
 <template>
-  <EChartBox ref="boxRef" :option="option" :loading="loading" @chart-click="handleChartClick" />
+  <EChartBox
+    :key="showZoom ? 'z1' : 'z0'"
+    ref="boxRef"
+    :option="option"
+    :loading="loading"
+    @chart-click="handleChartClick"
+  />
 </template>

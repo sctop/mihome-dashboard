@@ -33,13 +33,16 @@ export interface TimelinePreferences {
   power_threshold_w: string
 }
 
+export type ChartLegendsPreferences = Record<string, string[]>
+
 export interface UiPreferences {
   energy: EnergyPreferences
   analytics: AnalyticsPreferences
   timeline: TimelinePreferences
+  chart_legends: ChartLegendsPreferences
 }
 
-export type PreferenceSection = keyof UiPreferences
+export type PreferenceSection = 'energy' | 'analytics' | 'timeline'
 
 const CACHE_KEY = 'mihome_server_preferences_cache_v1'
 const LEGACY_KEYS = {
@@ -79,6 +82,7 @@ export function createDefaultPreferences(): UiPreferences {
       only_active_or_changed: false,
       power_threshold_w: '',
     },
+    chart_legends: {},
   }
 }
 
@@ -176,6 +180,28 @@ function sanitizeTimeline(raw: any, base: TimelinePreferences): TimelinePreferen
   return out
 }
 
+function sanitizeChartLegends(raw: any): ChartLegendsPreferences {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: ChartLegendsPreferences = {}
+  const entries = Object.entries(raw)
+  for (const [chartKey, list] of entries) {
+    if (!chartKey || !Array.isArray(list)) continue
+    const deduped = Array.from(
+      new Set(
+        list
+          .filter((x): x is string => typeof x === 'string')
+          .map((x) => x.trim())
+          .filter(Boolean),
+      ),
+    ).slice(0, 200)
+    if (deduped.length > 0) {
+      out[chartKey] = deduped
+    }
+    if (Object.keys(out).length >= 200) break
+  }
+  return out
+}
+
 function readLocalCacheWithLegacyMigration(): { prefs: UiPreferences; migratedLegacy: boolean } {
   const defaults = createDefaultPreferences()
   try {
@@ -190,6 +216,7 @@ function readLocalCacheWithLegacyMigration(): { prefs: UiPreferences; migratedLe
           energy: sanitizeEnergy(parsed?.energy, defaults.energy),
           analytics: sanitizeAnalytics(parsed?.analytics, defaults.analytics),
           timeline: sanitizeTimeline(parsed?.timeline, defaults.timeline),
+          chart_legends: sanitizeChartLegends(parsed?.chart_legends),
         },
         migratedLegacy: false,
       }
@@ -259,6 +286,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const energy = reactive<EnergyPreferences>(initial.prefs.energy)
   const analytics = reactive<AnalyticsPreferences>(initial.prefs.analytics)
   const timeline = reactive<TimelinePreferences>(initial.prefs.timeline)
+  const chart_legends = reactive<ChartLegendsPreferences>(initial.prefs.chart_legends)
 
   const loaded = ref(false)
   const loading = ref(false)
@@ -287,6 +315,9 @@ export const usePreferencesStore = defineStore('preferences', () => {
         device_ids: timeline.device_ids ? [...timeline.device_ids] : null,
         metric_ids: [...timeline.metric_ids],
       },
+      chart_legends: Object.fromEntries(
+        Object.entries(chart_legends).map(([k, v]) => [k, [...v]]),
+      ),
     }
   }
 
@@ -299,6 +330,19 @@ export const usePreferencesStore = defineStore('preferences', () => {
       const fullKey = `${section}.${String(key)}`
       if (dirtyFields.has(fullKey)) continue
       ;(target as any)[key] = sanitized[key]
+    }
+  }
+
+  function applyChartLegendsFromServer(sanitized: ChartLegendsPreferences) {
+    for (const existingKey of Object.keys(chart_legends)) {
+      if (dirtyFields.has(`chart_legends.${existingKey}`)) continue
+      if (!Object.prototype.hasOwnProperty.call(sanitized, existingKey)) {
+        delete chart_legends[existingKey]
+      }
+    }
+    for (const [chartKey, hiddenList] of Object.entries(sanitized)) {
+      if (dirtyFields.has(`chart_legends.${chartKey}`)) continue
+      chart_legends[chartKey] = [...hiddenList]
     }
   }
 
@@ -355,6 +399,61 @@ export const usePreferencesStore = defineStore('preferences', () => {
     scheduleFlush()
   }
 
+  function getChartHiddenKeys(chartKey: string): string[] {
+    if (!chartKey) return []
+    return chart_legends[chartKey] || []
+  }
+
+  function setChartHiddenKeys(chartKey: string, hiddenKeys: string[]) {
+    if (!chartKey) return
+    const normalized = Array.from(
+      new Set(
+        hiddenKeys
+          .filter((x): x is string => typeof x === 'string')
+          .map((x) => x.trim())
+          .filter(Boolean),
+      ),
+    ).slice(0, 200)
+    const current = chart_legends[chartKey] || []
+    if (
+      normalized.length === current.length &&
+      normalized.every((k, idx) => k === current[idx])
+    ) {
+      return
+    }
+    const sectionPending = pendingPatch.chart_legends || (pendingPatch.chart_legends = {})
+    if (normalized.length === 0) {
+      delete chart_legends[chartKey]
+      sectionPending[chartKey] = null
+    } else {
+      chart_legends[chartKey] = normalized
+      sectionPending[chartKey] = normalized
+    }
+    dirtyFields.add(`chart_legends.${chartKey}`)
+    writeLocalCache(snapshot())
+    scheduleFlush()
+  }
+
+  function clearChartLegend(chartKey: string) {
+    if (!chartKey) return
+    if (!Object.prototype.hasOwnProperty.call(chart_legends, chartKey)) return
+    setChartHiddenKeys(chartKey, [])
+  }
+
+  function clearChartLegendsByPrefix(prefix: string) {
+    if (!prefix) return
+    const matching = Object.keys(chart_legends).filter((k) => k.startsWith(prefix))
+    if (!matching.length) return
+    const sectionPending = pendingPatch.chart_legends || (pendingPatch.chart_legends = {})
+    for (const chartKey of matching) {
+      delete chart_legends[chartKey]
+      sectionPending[chartKey] = null
+      dirtyFields.add(`chart_legends.${chartKey}`)
+    }
+    writeLocalCache(snapshot())
+    scheduleFlush()
+  }
+
   async function fetchFromServer(force = false): Promise<void> {
     if (loaded.value && !force) return
     if (fetchPromise && !force) return fetchPromise
@@ -384,6 +483,9 @@ export const usePreferencesStore = defineStore('preferences', () => {
               timeline,
               sanitizeTimeline(serverPrefs.timeline, defaults.timeline),
             )
+          }
+          if (Object.prototype.hasOwnProperty.call(serverPrefs, 'chart_legends')) {
+            applyChartLegendsFromServer(sanitizeChartLegends(serverPrefs.chart_legends))
           }
           writeLocalCache(snapshot())
           hadLegacyMigration = false
@@ -421,10 +523,15 @@ export const usePreferencesStore = defineStore('preferences', () => {
     energy,
     analytics,
     timeline,
+    chart_legends,
     loaded,
     loading,
     syncing,
     patch,
+    getChartHiddenKeys,
+    setChartHiddenKeys,
+    clearChartLegend,
+    clearChartLegendsByPrefix,
     fetchFromServer,
     ensureLoaded,
     flushNow,

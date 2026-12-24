@@ -68,4 +68,51 @@ describe('usePreferencesStore', () => {
       },
     })
   })
+
+  it('persists, clears, and hydrates chart_legends per chart without clobbering dirty edits', async () => {
+    apiFetchMock.mockResolvedValue({ ok: true, preferences: {} })
+    const store = usePreferencesStore()
+
+    // User hides a series on chart A before server GET completes
+    store.setChartHiddenKeys('dashboard:v1:chart-live-power', ['metric:10', 'metric:10'])
+    expect(store.getChartHiddenKeys('dashboard:v1:chart-live-power')).toEqual(['metric:10'])
+
+    apiFetchMock.mockResolvedValueOnce({
+      preferences: {
+        chart_legends: {
+          'dashboard:v1:chart-live-power': ['metric:99'],
+          'energy:bar': ['special:total_cost'],
+        },
+      },
+    })
+
+    await store.fetchFromServer(true)
+
+    // Dirty local chart A wins, while clean chart B hydrates from server
+    expect(store.getChartHiddenKeys('dashboard:v1:chart-live-power')).toEqual(['metric:10'])
+    expect(store.getChartHiddenKeys('energy:bar')).toEqual(['special:total_cost'])
+
+    // Clearing chart B sends null so backend removes the entry
+    store.clearChartLegend('energy:bar')
+    expect(store.getChartHiddenKeys('energy:bar')).toEqual([])
+
+    await vi.advanceTimersByTimeAsync(300)
+    const patchCall = apiFetchMock.mock.calls.find((c) => c[1]?.method === 'PATCH')
+    expect(patchCall).toBeTruthy()
+    expect(JSON.parse(patchCall![1].body)).toEqual({
+      preferences: {
+        chart_legends: {
+          'dashboard:v1:chart-live-power': ['metric:10'],
+          'energy:bar': null,
+        },
+      },
+    })
+
+    // Clearing by prefix removes matching dashboard widgets
+    store.setChartHiddenKeys('dashboard:v2:w1', ['metric:1'])
+    store.setChartHiddenKeys('dashboard:v2:w2', ['metric:2'])
+    store.clearChartLegendsByPrefix('dashboard:v2:')
+    expect(store.getChartHiddenKeys('dashboard:v2:w1')).toEqual([])
+    expect(store.getChartHiddenKeys('dashboard:v2:w2')).toEqual([])
+  })
 })

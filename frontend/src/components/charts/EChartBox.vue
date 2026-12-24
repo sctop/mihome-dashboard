@@ -39,13 +39,21 @@ use([
   MarkPointComponent,
 ])
 
-defineProps<{
-  option: Record<string, any>
-  loading?: boolean
-}>()
+withDefaults(
+  defineProps<{
+    option: Record<string, any>
+    updateOptions?: Record<string, any>
+    loading?: boolean
+  }>(),
+  {
+    updateOptions: () => ({ notMerge: false, replaceMerge: ['series'] }),
+    loading: false,
+  },
+)
 
 const emit = defineEmits<{
   chartClick: [params: any]
+  legendSelectChanged: [params: any]
 }>()
 
 const ui = useUiStore()
@@ -83,9 +91,11 @@ defineExpose({ exportPng, getPngDataUrl })
     <VChart
       ref="chartRef"
       :option="option"
+      :update-options="updateOptions"
       :autoresize="true"
       class="h-full w-full"
       @click="(p: any) => emit('chartClick', p)"
+      @legendselectchanged="(p: any) => emit('legendSelectChanged', p)"
     />
     <div
       v-if="loading"
