@@ -654,6 +654,7 @@ onMounted(() => {
             ref="barChartRef"
             :buckets="energyData?.buckets || []"
             :devices="energyData?.devices || []"
+            persist-key="energy:bar"
             :total-cost-series="energyData?.total_cost_series || []"
             :currency-symbol="energyData?.tariff?.currency_symbol || '¥'"
             :loading="loading"
@@ -688,6 +689,7 @@ onMounted(() => {
         <div class="h-72 sm:h-80">
           <ShareDonutChart
             :items="shareData?.items || []"
+            :persist-key="`energy:share:${shareGroupBy}`"
             unit="kWh"
             total-label="总电量"
             :loading="loading"

@@ -40,6 +40,7 @@ import type { DashboardWidget, MiDevice, TimeseriesSeries, VirtualGroup } from '
 
 const props = defineProps<{
   widget: DashboardWidget
+  viewId?: string
   editMode: boolean
   overviewSummary: any
   mobileStack?: boolean
@@ -88,6 +89,9 @@ const localHeatmapDim = ref<'date_hour' | 'weekday_hour' | null>(null)
 const localGridCategory = ref<string | null>(null)
 
 const cfg = computed(() => props.widget.config || {})
+const chartPersistKey = computed(() =>
+  props.viewId ? `dashboard:${props.viewId}:${props.widget.i}` : undefined,
+)
 
 // Resolve per-widget independent scope (falls back to global TopBar filters)
 const effHomeId = computed(() => cfg.value.home_id || filters.homeId)
@@ -1067,6 +1071,7 @@ async function handleCopyImage(fromFullscreen = false) {
           <LineAreaChart
             ref="chartCompRef"
             :series="lineSeries"
+            :persist-key="chartPersistKey"
             :area="cfg.area !== false"
             :dual-axis="Boolean(cfg.dual_axis)"
             :line-style-type="cfg.line_style || 'smooth'"
@@ -1120,6 +1125,7 @@ async function handleCopyImage(fromFullscreen = false) {
             ref="chartCompRef"
             :buckets="energyData?.buckets || []"
             :devices="energyData?.devices || []"
+            :persist-key="chartPersistKey"
             :total-kwh-series="energyData?.total_kwh_series || []"
             :total-cost-series="energyData?.total_cost_series || []"
             :currency-symbol="energyData?.tariff?.currency_symbol || '¥'"
@@ -1138,6 +1144,7 @@ async function handleCopyImage(fromFullscreen = false) {
         <ShareDonutChart
           ref="chartCompRef"
           :items="shareData?.items || []"
+          :persist-key="chartPersistKey"
           :unit="shareData?.unit || 'kWh'"
           :chart-style="cfg.chart_style || 'donut'"
           :total-label="cfg.metric_mode === 'cost' ? '总电费' : cfg.metric_mode === 'live_power' ? '总功率' : '总电量'"
@@ -1383,6 +1390,7 @@ async function handleCopyImage(fromFullscreen = false) {
               v-if="widget.type === 'realtime_line'"
               ref="fullscreenChartRef"
               :series="lineSeries"
+              :persist-key="chartPersistKey"
               :area="cfg.area !== false"
               :dual-axis="Boolean(cfg.dual_axis)"
               :line-style-type="cfg.line_style || 'smooth'"
@@ -1401,6 +1409,7 @@ async function handleCopyImage(fromFullscreen = false) {
               ref="fullscreenChartRef"
               :buckets="energyData?.buckets || []"
               :devices="energyData?.devices || []"
+              :persist-key="chartPersistKey"
               :total-kwh-series="energyData?.total_kwh_series || []"
               :total-cost-series="energyData?.total_cost_series || []"
               :currency-symbol="energyData?.tariff?.currency_symbol || '¥'"
@@ -1415,6 +1424,7 @@ async function handleCopyImage(fromFullscreen = false) {
               v-else-if="widget.type === 'share_donut'"
               ref="fullscreenChartRef"
               :items="shareData?.items || []"
+              :persist-key="chartPersistKey"
               :unit="shareData?.unit || 'kWh'"
               :chart-style="cfg.chart_style || 'donut'"
               :total-label="cfg.metric_mode === 'cost' ? '总电费' : cfg.metric_mode === 'live_power' ? '总功率' : '总电量'"

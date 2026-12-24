@@ -219,7 +219,12 @@ onMounted(() => loadAll(false))
     <div v-if="series.length" class="obs-card p-3.5 sm:p-4">
       <h2 class="mb-3 text-xs font-semibold">设备数值属性历史曲线</h2>
       <div class="h-72 sm:h-80">
-        <LineAreaChart :series="series" :dual-axis="true" :loading="loading" />
+        <LineAreaChart
+          :series="series"
+          :persist-key="device ? `device:${device.id}:detail` : undefined"
+          :dual-axis="true"
+          :loading="loading"
+        />
       </div>
     </div>
 

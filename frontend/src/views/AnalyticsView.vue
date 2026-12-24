@@ -599,6 +599,7 @@ onMounted(async () => {
             v-else
             ref="lineChartRef"
             :series="series"
+            persist-key="analytics:overlay"
             :dual-axis="dualAxis"
             :area="false"
             :loading="chartLoading"

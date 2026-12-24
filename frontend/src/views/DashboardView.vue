@@ -15,6 +15,7 @@ import {
 import { apiFetch, buildQuery } from '@/api/client'
 import { useDashboardStore } from '@/stores/dashboards'
 import { useFilterStore } from '@/stores/filters'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useToastStore } from '@/stores/toast'
 import { useUiStore } from '@/stores/ui'
@@ -26,6 +27,7 @@ import type { DashboardWidget } from '@/types/api'
 const router = useRouter()
 const dashboards = useDashboardStore()
 const filters = useFilterStore()
+const prefs = usePreferencesStore()
 const realtime = useRealtimeStore()
 const toast = useToastStore()
 const ui = useUiStore()
@@ -226,8 +228,10 @@ async function handleWidgetRemove(id: string) {
   localLayout.value = localLayout.value.filter((x) => x.i !== id)
   resetDesktopGridFromCanonical(true)
   if (dashboards.activeView) {
+    const viewId = dashboards.activeView.id
     try {
-      await dashboards.saveLayout(dashboards.activeView.id, localLayout.value)
+      await dashboards.saveLayout(viewId, localLayout.value)
+      prefs.clearChartLegend(`dashboard:${viewId}:${id}`)
       toast.success('组件已移除并保存布局')
     } catch (e: any) {
       toast.fromError(e, '移除组件失败')
@@ -238,8 +242,10 @@ async function handleWidgetRemove(id: string) {
 async function handleResetDefault() {
   if (!dashboards.activeView) return
   if (!window.confirm('确认将当前看板恢复为开箱默认模板吗？')) return
+  const viewId = dashboards.activeView.id
   try {
-    await dashboards.resetDefault(dashboards.activeView.id)
+    await dashboards.resetDefault(viewId)
+    prefs.clearChartLegendsByPrefix(`dashboard:${viewId}:`)
     toast.success('已恢复为默认看板模板')
   } catch (e: any) {
     toast.fromError(e, '恢复默认模板失败')
@@ -262,10 +268,12 @@ async function handleCreateTab() {
 
 async function handleDeleteActiveTab() {
   if (!dashboards.activeView || dashboards.views.length <= 1) return
+  const viewId = dashboards.activeView.id
   const viewName = dashboards.activeView.name
   if (!window.confirm(`确认删除看板页签「${viewName}」？`)) return
   try {
-    await dashboards.deleteView(dashboards.activeView.id)
+    await dashboards.deleteView(viewId)
+    prefs.clearChartLegendsByPrefix(`dashboard:${viewId}:`)
     dashboards.editMode = false
     toast.success(`已删除看板页签「${viewName}」`)
   } catch (e: any) {
@@ -288,6 +296,7 @@ async function enableDemoPreview() {
 }
 
 onMounted(async () => {
+  prefs.ensureLoaded()
   try {
     await Promise.all([dashboards.fetchDashboards(), fetchOverviewSummary()])
   } finally {
@@ -412,6 +421,7 @@ onMounted(async () => {
         v-for="(item, idx) in mobileOrderedLayout"
         :key="item.i"
         :widget="item"
+        :view-id="dashboards.activeView?.id"
         :edit-mode="dashboards.editMode"
         :overview-summary="overviewSummary"
         :mobile-stack="true"
@@ -458,6 +468,7 @@ onMounted(async () => {
         >
           <DashboardWidgetCard
             :widget="item"
+            :view-id="dashboards.activeView?.id"
             :edit-mode="dashboards.editMode"
             :overview-summary="overviewSummary"
             @configure="openConfigureWidget"

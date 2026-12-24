@@ -215,7 +215,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
               </button>
             </div>
             <div class="h-48 sm:h-44">
-              <LineAreaChart :series="series" :show-zoom="false" :loading="loading" />
+              <LineAreaChart
+                :series="series"
+                :persist-key="device ? `device:${device.id}:drawer` : undefined"
+                :show-zoom="false"
+                :loading="loading"
+              />
             </div>
           </div>
 
