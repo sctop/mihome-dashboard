@@ -36,6 +36,13 @@ import {
   downloadPngBlob,
 } from '@/utils/widgetImage'
 import { resolveWidgetTimeRange, widgetTimePresetLabel } from '@/utils/widgetScope'
+import {
+  appendAndPruneSeriesPoints,
+  isFixedStartRollingPreset,
+  isRollingTimeWindow,
+  recomputeSeriesStats,
+  shouldResyncRealtimeLine,
+} from '@/utils/realtimeSeriesWindow'
 import type { DashboardWidget, MiDevice, TimeseriesSeries, VirtualGroup } from '@/types/api'
 
 const props = defineProps<{
@@ -63,6 +70,7 @@ const ui = useUiStore()
 
 const loading = ref(false)
 let silentFetchInFlight = false
+let lastLineFullFetchAt = 0
 const capturing = ref(false)
 const fullscreenOpen = ref(false)
 const cardRootRef = ref<HTMLElement | null>(null)
@@ -516,6 +524,7 @@ async function fetchData(silent = false) {
         })
         lineSeries.value = res.series
       }
+      lastLineFullFetchAt = Date.now()
     } else if (t === 'energy_bar') {
       const gran = localEnergyGran.value ?? c.granularity ?? 'auto'
       const q = buildQuery({
@@ -590,17 +599,23 @@ async function fetchData(silent = false) {
 }
 
 // Smoothly append flushed WebSocket live batches into active line charts (metrics + virtual groups)
-// Preserves every backend 5s sample even when frontend refreshes on a slower cadence (e.g. 10s/30s)!
+// Preserves every backend 5s sample even when frontend refreshes on a slower cadence (e.g. 10s/30s),
+// while pruning strictly by the active time window so long-running tabs never collapse their time span!
 watch(
   () => realtime.batchSeq,
   () => {
     if (!filters.liveEnabled || props.widget.type !== 'realtime_line' || !lineSeries.value.length) return
+    if (!isRollingTimeWindow(cfg.value.time_preset, filters.preset)) return
     const batches = realtime.latestBatches.length
       ? realtime.latestBatches
       : realtime.latestBatch.length
         ? [realtime.latestBatch]
         : []
     if (!batches.length) return
+
+    const windowStartMs = Date.parse(effTimeRange.value.start)
+    const windowEndMs = Date.parse(effTimeRange.value.end)
+    const fixedStart = isFixedStartRollingPreset(cfg.value.time_preset)
 
     let mutated = false
     let updated = lineSeries.value
@@ -618,17 +633,15 @@ watch(
           const lastTs = s.points[s.points.length - 1]?.ts
           if (lastTs && hit.ts <= lastTs) return s
           mutated = true
-          const nextPts = [...s.points, { ts: hit.ts, v: hit.v, t: hit.t }]
-          if (nextPts.length > 720) nextPts.shift()
+          const nextPts = appendAndPruneSeriesPoints(
+            s.points,
+            { ts: hit.ts, v: hit.v, t: hit.t },
+            { windowStartMs, windowEndMs, fixedStart },
+          )
           return {
             ...s,
             points: nextPts,
-            stats: {
-              ...s.stats,
-              latest: hit.v,
-              min: s.stats.min != null ? Math.min(s.stats.min, hit.v) : hit.v,
-              max: s.stats.max != null ? Math.max(s.stats.max, hit.v) : hit.v,
-            },
+            stats: recomputeSeriesStats(nextPts, hit.v),
           }
         }
         if (s.kind === 'virtual_group' && s.group_id) {
@@ -655,23 +668,37 @@ watch(
                   : vals.reduce((a, b) => a + b, 0)
           const rounded = Number(v.toFixed(3))
           mutated = true
-          const nextPts = [...s.points, { ts: latestTs, v: rounded }]
-          if (nextPts.length > 720) nextPts.shift()
+          const nextPts = appendAndPruneSeriesPoints(
+            s.points,
+            { ts: latestTs, v: rounded },
+            { windowStartMs, windowEndMs, fixedStart },
+          )
           return {
             ...s,
             points: nextPts,
-            stats: {
-              ...s.stats,
-              latest: rounded,
-              min: s.stats.min != null ? Math.min(s.stats.min, rounded) : rounded,
-              max: s.stats.max != null ? Math.max(s.stats.max, rounded) : rounded,
-            },
+            stats: recomputeSeriesStats(nextPts, rounded),
           }
         }
         return s
       })
     }
     if (mutated) lineSeries.value = updated
+  },
+)
+
+// Backfill any gaps silently if WebSocket drops and later reconnects on an active realtime_line
+watch(
+  () => realtime.wsConnected,
+  (connected, prevConnected) => {
+    if (
+      connected &&
+      prevConnected === false &&
+      props.widget.type === 'realtime_line' &&
+      lineSeries.value.length > 0 &&
+      filters.liveEnabled
+    ) {
+      fetchData(true)
+    }
   },
 )
 
@@ -692,16 +719,25 @@ watch(
   () => [effTimeRange.value.start, effTimeRange.value.end],
   () => {
     const isAuto = filters.lastRefreshSource === 'auto'
-    // When WS is live and refresh cadence < 60s, realtime_line already gets exact flushed WS batches
-    if (
-      isAuto &&
-      props.widget.type === 'realtime_line' &&
-      lineSeries.value.length > 0 &&
-      !cfg.value.compare_offset_hours &&
-      realtime.wsConnected &&
-      filters.refreshIntervalSec < 60
-    ) {
-      return
+    if (isAuto && props.widget.type === 'realtime_line') {
+      const spanMs = Math.max(
+        60_000,
+        Date.parse(effTimeRange.value.end) - Date.parse(effTimeRange.value.start),
+      )
+      if (
+        !shouldResyncRealtimeLine({
+          lastFullFetchAt: lastLineFullFetchAt,
+          nowMs: Date.now(),
+          spanMs,
+          granularity: cfg.value.granularity,
+          wsConnected: realtime.wsConnected,
+          refreshIntervalSec: filters.refreshIntervalSec,
+          hasSeries: lineSeries.value.length > 0,
+          hasComparison: Boolean(cfg.value.compare_offset_hours),
+        })
+      ) {
+        return
+      }
     }
     fetchData(isAuto)
   },
